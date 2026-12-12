@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône CVN Conversation : fond dégradé, deux visages, et version monochrome pour les icônes à thème -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/cvn_icon_bg" />
+    <foreground android:drawable="@mipmap/cvn_icon_fg" />
+    <monochrome android:drawable="@drawable/cvn_icon_mono" />
+</adaptive-icon>

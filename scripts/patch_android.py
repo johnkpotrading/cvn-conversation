@@ -9,6 +9,12 @@ os.makedirs(PKG_DIR, exist_ok=True)
 for f in os.listdir('android-extra/java'):
     shutil.copy(os.path.join('android-extra/java', f), os.path.join(PKG_DIR, f))
     print('copié', f)
+# Icône : on retire l'icône Capacitor par défaut pour qu'elle ne reprenne jamais le dessus
+for old in ['drawable-v24/ic_launcher_foreground.xml', 'drawable/ic_launcher_foreground.xml']:
+    f = os.path.join(APP, 'res', old)
+    if os.path.exists(f):
+        os.remove(f)
+
 for root, _, files in os.walk('android-extra/res'):
     for f in files:
         rel = os.path.relpath(os.path.join(root, f), 'android-extra/res')
