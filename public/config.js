@@ -7,8 +7,8 @@
 //  (rien n'est envoyé sur Internet).
 // =====================================================================
 window.CVN_CONFIG = {
-  supabaseUrl: '',      // ex. 'https://abcdefgh.supabase.co'
-  supabaseAnonKey: '',  // ex. 'eyJhbGciOiJIUzI1NiIsInR5cCI6...'
+  supabaseUrl: 'https://kswexpexnkbnwdjbosjm.supabase.co',      // ex. 'https://abcdefgh.supabase.co'
+  supabaseAnonKey: 'sb_publishable_HQVhL0TaNKq-WZAAxiJwug_uReY0qe-',  // ex. 'eyJhbGciOiJIUzI1NiIsInR5cCI6...'
 
   // Optionnel : serveur TURN pour que les appels vidéo passent partout
   // (réseaux d'entreprise, 4G…). Sans lui, la plupart des appels marchent quand même.
