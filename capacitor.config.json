@@ -1,0 +1,8 @@
+{
+  "appId": "fr.cvnconversation.app",
+  "appName": "CVN Conversation",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false, "backgroundColor": "#03203a" },
+  "plugins": { "SplashScreen": { "backgroundColor": "#03203a" } }
+}

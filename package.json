@@ -1,0 +1,28 @@
+{
+  "name": "cvn-conversation",
+  "version": "1.0.0",
+  "description": "CVN Conversation : la messagerie nostalgique",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
+    "android:sync": "npm run build && npx cap sync android"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "htm": "^3.1.1",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  }
+}

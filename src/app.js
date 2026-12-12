@@ -1,0 +1,219 @@
+import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
+import { html, Logo, Pseudo } from './ui/common.js';
+import { AuthScreen } from './ui/auth.js';
+import { ContactsPanel } from './ui/contacts.js';
+import { ChatPanel } from './ui/chat.js';
+import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog } from './ui/dialogs.js';
+import { CallView } from './ui/callview.js';
+import { CallManager } from './call.js';
+import { play, vibrateWizz, notify, askNotify, canNotify, unlockAudio } from './effects.js';
+import { isOnline } from './data.js';
+
+const DEFAULT_SETTINGS = { vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
+const loadSettings = () => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('cvn_settings') || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; } };
+
+export function App({ api, cfg }) {
+  const [phase, setPhase] = useState('loading');
+  const [me, setMe] = useState(null);
+  const [contacts, setContacts] = useState([]);
+  const [msgs, setMsgs] = useState({});
+  const [active, setActive] = useState(null);
+  const [unread, setUnread] = useState({});
+  const [typing, setTyping] = useState({});
+  const [settings, setSettingsState] = useState(loadSettings);
+  const [modal, setModal] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const [shake, setShake] = useState(0);
+  const [wink, setWink] = useState(null);
+  const [call, setCall] = useState(null);
+  const [, setTick] = useState(0);
+  const [netOk, setNetOk] = useState(true);
+
+  const R = useRef({});
+  R.current = { me, contacts, active, settings, msgs };
+  const loaded = useRef(new Set());
+  const lastTyping = useRef(0);
+  const mgr = useRef(null);
+  if (!mgr.current) mgr.current = new CallManager(api, cfg.iceServers, (s) => setCall(s));
+
+  const setSettings = (s) => { setSettingsState(s); try { localStorage.setItem('cvn_settings', JSON.stringify(s)); } catch (e) {} };
+  const toast = useCallback((text, kind = 'info', onClick) => {
+    const id = Math.random();
+    setToasts((t) => [...t.slice(-3), { id, text, kind, onClick }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6000 : 4500);
+  }, []);
+  const name = (id) => R.current.contacts.find((c) => c.id === id) || { pseudo: '?' };
+
+  // ---------- Chargement ----------
+  const refreshMe = async () => { const m = await api.me(); setMe(m); return m; };
+  const refreshContacts = async () => { const list = await api.listContacts(); setContacts(list); return list; };
+
+  const enter = async (status) => {
+    try {
+      let m = await refreshMe();
+      if (status && status !== m.status) { await api.updateProfile({ status }); m = await refreshMe(); }
+      await api.heartbeat();
+      await refreshContacts();
+      setPhase('app');
+    } catch (e) { toast(e.message, 'err'); setPhase('auth'); }
+  };
+
+  useEffect(() => {
+    api.init((uid) => { if (!uid) { setPhase('auth'); setMe(null); } }).then((uid) => (uid ? enter() : setPhase('auth')));
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+  }, []);
+
+  // ---------- Temps réel ----------
+  useEffect(() => {
+    if (phase !== 'app' || !me) return;
+    const onMessage = (m) => {
+      const { me: my, active: act, settings: st } = R.current;
+      const other = m.sender === my.id ? m.recipient : m.sender;
+      setMsgs((all) => {
+        const list = all[other] || [];
+        if (list.some((x) => x.id === m.id)) return all;
+        return { ...all, [other]: [...list, m] };
+      });
+      if (m.sender === my.id) return;
+      setTyping((t) => ({ ...t, [other]: 0 }));
+      const who = name(other).pseudo;
+      const visible = act === other && !document.hidden;
+      let opened = false;
+      if (m.kind === 'wizz') {
+        play('wizz', st);
+        if (st.openOnWizz) { openChat(other); opened = true; }
+        if (st.vibrate) { setShake(Date.now()); vibrateWizz(); }
+        notify(who + ' vous a envoyé un Wizz !', 'Ouvre CVN', () => openChat(other));
+      } else {
+        play('message', st);
+        if (m.kind === 'wink' && (act === other || st.openOnWizz)) { if (act !== other) { openChat(other); opened = true; } setWink({ id: m.body, key: m.id }); }
+        notify(who, m.kind === 'text' ? m.body.slice(0, 120) : 'Nouveau message', () => openChat(other));
+      }
+      if (!visible && !opened) setUnread((u) => ({ ...u, [other]: (u[other] || 0) + 1 }));
+    };
+    const onSignal = (s) => {
+      if (s.kind === 'typing') setTyping((t) => ({ ...t, [s.sender]: Date.now() }));
+      else {
+        if (s.kind === 'call-offer') play('call', R.current.settings);
+        mgr.current.onSignal(s);
+      }
+    };
+    const onProfileChanged = (p) => {
+      if (p.id === R.current.me?.id) { setMe((m) => ({ ...m, ...p })); return; }
+      setContacts((list) => list.map((c) => {
+        if (c.id !== p.id) return c;
+        const next = { ...c, ...p };
+        if (c.state === 'accepted' && !isOnline(c) && isOnline(next) && R.current.settings.notifyOnline) {
+          toast(html`<${Pseudo} p=${next} /> vient de se connecter`, 'online', () => openChat(c.id));
+          play('online', R.current.settings);
+        }
+        return next;
+      }));
+    };
+    const unsub = api.subscribe({
+      onMessage, onSignal, onProfileChanged,
+      onContactsChanged: () => refreshContacts().catch(() => {}),
+      onStatus: (s) => setNetOk(s === 'SUBSCRIBED')
+    });
+    const hb = setInterval(() => api.heartbeat().catch(() => {}), 45000);
+    const tk = setInterval(() => setTick((n) => n + 1), 20000);
+    const rc = setInterval(() => refreshContacts().catch(() => {}), 120000);
+    const vis = () => { if (!document.hidden) { api.heartbeat().catch(() => {}); refreshContacts().catch(() => {}); const a = R.current.active; if (a) setUnread((u) => ({ ...u, [a]: 0 })); } };
+    document.addEventListener('visibilitychange', vis);
+    return () => { unsub(); clearInterval(hb); clearInterval(tk); clearInterval(rc); document.removeEventListener('visibilitychange', vis); };
+  }, [phase, me?.id]);
+
+  // ---------- Actions ----------
+  async function openChat(id) {
+    setActive(id);
+    setUnread((u) => ({ ...u, [id]: 0 }));
+    document.body.dataset.view = 'chat';
+    if (!loaded.current.has(id)) {
+      loaded.current.add(id);
+      try {
+        const list = await api.loadMessages(id);
+        setMsgs((all) => {
+          const live = (all[id] || []).filter((m) => !list.some((x) => x.id === m.id));
+          return { ...all, [id]: [...list, ...live] };
+        });
+      } catch (e) { loaded.current.delete(id); toast(e.message, 'err'); }
+    }
+  }
+  const back = () => { document.body.dataset.view = 'list'; setActive(null); };
+
+  const pushMine = (m) => setMsgs((all) => { const l = all[m.recipient] || []; return l.some((x) => x.id === m.id) ? all : { ...all, [m.recipient]: [...l, m] }; });
+  const sendKind = async (kind, body, meta) => {
+    try { pushMine(await api.sendMessage(active, { kind, body, meta })); return true; } catch (e) { toast(e.message, 'err'); return false; }
+  };
+  const onSend = (text, style) => sendKind('text', text, { style });
+  const onWizz = async () => { if (await sendKind('wizz', '')) { play('wizz', settings); if (settings.vibrate) setShake(Date.now()); } };
+  const onWink = async (id) => { if (await sendKind('wink', id)) setWink({ id, key: Date.now() }); };
+  const onGif = (id) => sendKind('gif', id);
+  const onFile = async (f) => {
+    if (f.size > 10 * 1024 * 1024) return toast('Fichier trop lourd (10 Mo maximum).', 'err');
+    toast('Envoi de « ' + f.name + ' »…');
+    try { const meta = await api.uploadFile(active, f); await sendKind('file', '', meta); } catch (e) { toast(e.message, 'err'); }
+  };
+  const onTyping = () => {
+    if (!settings.showTyping || !active) return;
+    const now = Date.now();
+    if (now - lastTyping.current > 3000) { lastTyping.current = now; api.sendSignal(active, 'typing').catch(() => {}); }
+  };
+  const onCall = (video) => {
+    const c = contacts.find((x) => x.id === active);
+    if (!c) return;
+    if (!isOnline(c)) toast('Ton ami semble hors ligne, il ne recevra peut-être pas l’appel.');
+    mgr.current.start(active, video);
+  };
+  const setStatus = async (status) => { try { await api.updateProfile({ status }); setMe({ ...me, status }); } catch (e) { toast(e.message, 'err'); } };
+  const respond = async (id, ok) => { try { await api.respondContact(id, ok); await refreshContacts(); if (ok) toast('Vous êtes maintenant amis !'); } catch (e) { toast(e.message, 'err'); } };
+  const logout = async () => { mgr.current.hangUp(); await api.signOut(); setModal(null); setPhase('auth'); setMe(null); setContacts([]); setMsgs({}); setActive(null); loaded.current.clear(); };
+
+  // Efface l'indicateur « écrit… » au bout de 6 s
+  useEffect(() => {
+    const t = setInterval(() => setTyping((ty) => { let ch = false; const n = { ...ty }; for (const k in n) if (n[k] && Date.now() - n[k] > 6000) { n[k] = 0; ch = true; } return ch ? n : ty; }), 2000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => { if (wink) { const t = setTimeout(() => setWink(null), 2400); return () => clearTimeout(t); } }, [wink]);
+  useEffect(() => { const n = Object.values(unread).reduce((a, b) => a + b, 0); document.title = (n ? `(${n}) ` : '') + 'CVN Conversation'; }, [unread]);
+
+  if (phase === 'loading') return html`<div class="splash"><${Logo} size=${120} /><p>Chargement…</p></div>`;
+  if (phase === 'auth') return html`<${AuthScreen} api=${api} onLoggedIn=${(st) => { setPhase('loading'); enter(st); }} />`;
+
+  const c = contacts.find((x) => x.id === active && x.state === 'accepted');
+  const peer = call?.peer ? contacts.find((x) => x.id === call.peer) || { pseudo: 'Ami' } : null;
+
+  return html`<div class="desk">
+    ${api.mode === 'demo' ? html`<div class="demo-bar">Mode démo : rien n'est envoyé sur Internet. Ajoute ta base Supabase dans config.js pour la vraie messagerie.</div>` : null}
+    ${!netOk ? html`<div class="demo-bar warn">Connexion au serveur perdue… reconnexion en cours.</div>` : null}
+    <div class="panes">
+      <${ContactsPanel} me=${me} contacts=${contacts} active=${active} unread=${unread}
+        onOpen=${openChat} onStatus=${setStatus} onRespond=${respond}
+        onAdd=${() => setModal({ t: 'add' })} onProfile=${() => setModal({ t: 'profile' })} onSettings=${() => setModal({ t: 'settings' })} onLogout=${logout} />
+      ${c ? html`<${ChatPanel} key=${c.id} api=${api} me=${me} c=${c} messages=${msgs[c.id] || []} typing=${typing[c.id] && Date.now() - typing[c.id] < 6000}
+          settings=${settings} shake=${shake} wink=${wink}
+          onSend=${onSend} onWizz=${onWizz} onWink=${onWink} onGif=${onGif} onFile=${onFile} onTyping=${onTyping} onCall=${onCall}
+          onBack=${back} onClose=${back}
+          onReport=${() => setModal({ t: 'report', c })}
+          onRemove=${() => setModal({ t: 'confirm', title: 'Retirer de mes amis', text: `Retirer ${c.pseudo} de ta liste ? Vous ne pourrez plus vous écrire.`, ok: 'Retirer', danger: true, fn: async () => { await api.removeContact(c.id); back(); refreshContacts(); } })}
+          onBlock=${() => setModal({ t: 'confirm', title: 'Bloquer', text: `Bloquer ${c.pseudo} ? Cette personne ne pourra plus te contacter ni te retrouver.`, ok: 'Bloquer', danger: true, fn: async () => { await api.blockContact(c.id); back(); refreshContacts(); } })} />`
+        : html`<section class="welcome"><${Logo} size=${150} /><div class="brand-name light">CV<span>N</span></div><div class="brand-sub">Conversation</div><p>Choisis un ami dans ta liste pour discuter.</p></section>`}
+    </div>
+
+    ${modal?.t === 'add' ? html`<${AddContact} api=${api} toast=${toast} onClose=${() => { setModal(null); refreshContacts(); }} />` : null}
+    ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
+    ${modal?.t === 'settings' ? html`<${SettingsDialog} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}
+        canNotify=${canNotify()} onAskNotify=${async () => toast((await askNotify()) ? 'Notifications activées.' : 'Notifications refusées par le navigateur.')}
+        onMeChanged=${refreshMe} onUnblock=${async (id) => { await api.unblockContact(id); refreshContacts(); }} onLogout=${logout} onClose=${() => setModal(null)} />` : null}
+    ${modal?.t === 'report' ? html`<${ReportDialog} c=${modal.c} onClose=${() => setModal(null)} onSend=${async (reason, block) => {
+        try { await api.report(modal.c.id, reason); if (block) { await api.blockContact(modal.c.id); back(); refreshContacts(); } toast('Merci, ton signalement a été envoyé.'); } catch (e) { toast(e.message, 'err'); }
+        setModal(null); }} />` : null}
+    ${modal?.t === 'confirm' ? html`<${ConfirmDialog} title=${modal.title} text=${modal.text} okLabel=${modal.ok} danger=${modal.danger} onOk=${() => modal.fn().catch((e) => toast(e.message, 'err'))} onClose=${() => setModal(null)} />` : null}
+
+    <${CallView} call=${call} peer=${peer} mgr=${mgr.current} />
+
+    <div class="toasts" aria-live="polite">${toasts.map((t) => html`<button class=${'toast ' + t.kind} key=${t.id} onClick=${() => { t.onClick?.(); setToasts((all) => all.filter((x) => x.id !== t.id)); }}>
+      ${t.kind === 'online' ? html`<${Logo} size=${30} />` : null}<span>${t.text}</span></button>`)}</div>
+  </div>`;
+}

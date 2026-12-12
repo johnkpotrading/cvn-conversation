@@ -1,0 +1,224 @@
+// Mode démo : tout est stocké dans ce navigateur (aucun serveur).
+// Ouvre deux onglets pour discuter entre deux comptes, ou parle aux amis fictifs.
+const KEY = 'cvn_demo_db_v1';
+const SESSION = 'cvn_demo_session';
+const EVT = 'cvn_demo_evt';
+
+const BOTS = [
+  { email: 'alice@demo.cvn', pseudo: 'Alice ✿', colors: ['#c0267a','#c0267a','#c0267a','#c0267a','#c0267a','#13283a','#f472b6'], psm: 'Halo CE à 20h, soyez prêts', status: 'online' },
+  { email: 'maxime@demo.cvn', pseudo: 'xX_Maxime_Xx', colors: [], psm: "J'veux BioShock !", status: 'online' },
+  { email: 'julie@demo.cvn', pseudo: '~ Julie ~', colors: [], psm: 'La vie est belle', status: 'away' }
+];
+const BOT_LINES = [
+  'Haha trop bien :D', 'Grave ! T’as vu le dernier épisode ?', 'Attends j’arrive, je mange :p', 'Mdr ;)',
+  'Ça me rappelle trop le collège 8)', 'On se fait une partie ce soir ?', 'Ok ça roule (L)', 'Nooon sérieux ? :o'
+];
+
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now());
+const now = () => new Date().toISOString();
+
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.users) return d; } catch (e) {}
+  const d = { users: [], contacts: [], messages: [], signals: [], seq: 1 };
+  for (const b of BOTS) {
+    const id = uuid();
+    d.users.push({ id, email: b.email, password: 'demo', bot: true,
+      profile: { id, pseudo: b.pseudo, pseudo_colors: b.colors, psm: b.psm, music: '', status: b.status, avatar_url: null, accept_wizz: true, last_seen: now() } });
+  }
+  save(d);
+  return d;
+}
+function save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {} }
+// Les autres onglets sont prévenus via l'événement « storage », qui arrive après l'écriture des données
+function emit(evt) {
+  try { localStorage.setItem(EVT, JSON.stringify({ evt, r: Math.random() })); } catch (e) {}
+  local.forEach((f) => f(evt));
+}
+const local = new Set();
+
+export function createDemoApi() {
+  let uid = null;
+  try { uid = sessionStorage.getItem(SESSION); } catch (e) {}
+  const db = () => load();
+  const profile = (d, id) => d.users.find((u) => u.id === id)?.profile;
+  const row = (d, o, c) => d.contacts.find((r) => r.owner === o && r.contact === c);
+  const setRow = (d, o, c, state) => { const r = row(d, o, c); if (r) r.state = state; else d.contacts.push({ owner: o, contact: c, state }); };
+  const delRow = (d, o, c) => { d.contacts = d.contacts.filter((r) => !(r.owner === o && r.contact === c)); };
+  const friends = (d, a, b) => row(d, a, b)?.state === 'accepted' && row(d, b, a)?.state === 'accepted';
+  const isBot = (d, id) => !!d.users.find((u) => u.id === id)?.bot;
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function insertMessage(d, m) {
+    const msg = { id: d.seq++, created_at: now(), body: '', meta: {}, ...m };
+    d.messages.push(msg);
+    save(d);
+    emit({ type: 'message', row: msg });
+    return msg;
+  }
+
+  async function botReact(botId, toId, kind) {
+    await delay(900 + Math.random() * 900);
+    const d = db();
+    if (!friends(d, botId, toId)) return;
+    emit({ type: 'signal', row: { sender: botId, recipient: toId, kind: 'typing', payload: {} } });
+    await delay(1400);
+    const d2 = db();
+    if (kind === 'wizz' && Math.random() < 0.5) insertMessage(d2, { sender: botId, recipient: toId, kind: 'wizz' });
+    else insertMessage(d2, { sender: botId, recipient: toId, kind: 'text', body: BOT_LINES[Math.floor(Math.random() * BOT_LINES.length)], meta: {} });
+  }
+
+  return {
+    mode: 'demo',
+
+    async init(onAuth) {
+      this._onAuth = onAuth;
+      return uid;
+    },
+
+    async signUp({ email, password, pseudo }) {
+      const d = db();
+      email = email.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Adresse e-mail invalide.');
+      if (password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
+      if (d.users.some((u) => u.email === email)) throw new Error('Un compte existe déjà avec cette adresse.');
+      const id = uuid();
+      d.users.push({ id, email, password, profile: { id, pseudo: (pseudo || email.split('@')[0]).slice(0, 30), pseudo_colors: [], psm: '', music: '', status: 'online', avatar_url: null, accept_wizz: true, last_seen: now() } });
+      save(d);
+      uid = id; try { sessionStorage.setItem(SESSION, id); } catch (e) {}
+      return { needsConfirmation: false };
+    },
+
+    async signIn({ email, password }) {
+      const u = db().users.find((x) => x.email === email.trim().toLowerCase() && x.password === password);
+      if (!u) throw new Error('E-mail ou mot de passe incorrect.');
+      uid = u.id; try { sessionStorage.setItem(SESSION, u.id); } catch (e) {}
+    },
+
+    async signOut() { uid = null; try { sessionStorage.removeItem(SESSION); } catch (e) {} },
+    async resetPassword() { throw new Error('En mode démo, les mails ne sont pas envoyés.'); },
+    async updatePassword(pw) { const d = db(); const u = d.users.find((x) => x.id === uid); u.password = pw; save(d); },
+
+    async me() {
+      const d = db(); const u = d.users.find((x) => x.id === uid);
+      if (!u) { uid = null; throw new Error('Session expirée.'); }
+      return { ...u.profile, email: u.email };
+    },
+
+    async updateProfile(patch) {
+      const d = db(); const u = d.users.find((x) => x.id === uid);
+      Object.assign(u.profile, patch); save(d);
+      emit({ type: 'profile', row: u.profile });
+    },
+
+    async uploadAvatar(file) {
+      const url = await new Promise((res, rej) => {
+        const img = new Image(); const r = new FileReader();
+        r.onload = () => { img.src = r.result; };
+        r.onerror = rej;
+        img.onload = () => {
+          const c = document.createElement('canvas'); c.width = c.height = 160;
+          const s = Math.min(img.width, img.height);
+          c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 160, 160);
+          res(c.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => rej(new Error('Image illisible.'));
+        r.readAsDataURL(file);
+      });
+      await this.updateProfile({ avatar_url: url });
+      return url;
+    },
+
+    async uploadFile(other, file) {
+      if (file.size > 3 * 1024 * 1024) throw new Error('En mode démo, les fichiers sont limités à 3 Mo.');
+      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+      return { path: url, name: file.name, size: file.size, type: file.type || '' };
+    },
+    async fileUrl(path) { return path; },
+
+    async heartbeat() {
+      if (!uid) return;
+      const d = db(); const u = d.users.find((x) => x.id === uid); if (!u) return;
+      u.profile.last_seen = now();
+      for (const b of d.users) if (b.bot) b.profile.last_seen = now();
+      save(d);
+      emit({ type: 'profile', row: u.profile });
+    },
+
+    async listContacts() {
+      const d = db();
+      return d.contacts.filter((r) => r.owner === uid).map((r) => ({ ...profile(d, r.contact), state: r.state })).filter((p) => p.id);
+    },
+
+    async findUser(q) {
+      const d = db(); q = q.trim().toLowerCase();
+      return d.users.filter((u) => u.id !== uid && (u.email === q || u.profile.pseudo.toLowerCase() === q) && row(d, u.id, uid)?.state !== 'blocked')
+        .map((u) => ({ id: u.id, pseudo: u.profile.pseudo, pseudo_colors: u.profile.pseudo_colors, avatar_url: u.profile.avatar_url }));
+    },
+
+    async requestContact(target) {
+      const d = db();
+      if (row(d, target, uid)?.state === 'blocked') return 'requested';
+      if (row(d, uid, target)?.state === 'incoming' || isBot(d, target)) {
+        setRow(d, uid, target, 'accepted'); setRow(d, target, uid, 'accepted');
+        save(d); emit({ type: 'contacts', ids: [uid, target] });
+        return 'accepted';
+      }
+      setRow(d, uid, target, 'requested');
+      if (!row(d, target, uid)) d.contacts.push({ owner: target, contact: uid, state: 'incoming' });
+      save(d); emit({ type: 'contacts', ids: [uid, target] });
+      return 'requested';
+    },
+
+    async respondContact(other, accept) {
+      const d = db();
+      if (row(d, uid, other)?.state !== 'incoming') return;
+      if (accept) { setRow(d, uid, other, 'accepted'); setRow(d, other, uid, 'accepted'); }
+      else { delRow(d, uid, other); if (row(d, other, uid)?.state === 'requested') delRow(d, other, uid); }
+      save(d); emit({ type: 'contacts', ids: [uid, other] });
+    },
+    async removeContact(other) { const d = db(); delRow(d, uid, other); if (row(d, other, uid)?.state !== 'blocked') delRow(d, other, uid); save(d); emit({ type: 'contacts', ids: [uid, other] }); },
+    async blockContact(other) { const d = db(); setRow(d, uid, other, 'blocked'); if (row(d, other, uid)?.state !== 'blocked') delRow(d, other, uid); save(d); emit({ type: 'contacts', ids: [uid, other] }); },
+    async unblockContact(other) { const d = db(); if (row(d, uid, other)?.state === 'blocked') delRow(d, uid, other); save(d); emit({ type: 'contacts', ids: [uid, other] }); },
+
+    async loadMessages(other, limit = 60) {
+      return db().messages.filter((m) => (m.sender === uid && m.recipient === other) || (m.sender === other && m.recipient === uid)).slice(-limit);
+    },
+
+    async sendMessage(other, { kind, body = '', meta = {} }) {
+      const d = db();
+      if (!friends(d, uid, other)) throw new Error('Action impossible : vous n’êtes pas (ou plus) amis.');
+      if (kind === 'wizz') {
+        if (profile(d, other)?.accept_wizz === false) throw new Error('Cette personne a désactivé les Wizz.');
+        const last = d.messages.filter((m) => m.kind === 'wizz' && m.sender === uid && m.recipient === other).pop();
+        if (last && Date.now() - Date.parse(last.created_at) < 10000) throw new Error('Doucement ! Tu peux envoyer un Wizz toutes les 10 secondes.');
+      }
+      const msg = insertMessage(d, { sender: uid, recipient: other, kind, body, meta });
+      if (isBot(d, other)) botReact(other, uid, kind);
+      return msg;
+    },
+
+    async sendSignal(other, kind, payload = {}) {
+      const d = db();
+      if (!friends(d, uid, other)) return;
+      emit({ type: 'signal', row: { id: uuid(), sender: uid, recipient: other, kind, payload, created_at: now() } });
+      if (kind === 'call-offer' && isBot(d, other)) setTimeout(() => emit({ type: 'signal', row: { sender: other, recipient: uid, kind: 'call-decline', payload: { reason: 'Alice n’a pas de webcam en mode démo' } } }), 2500);
+    },
+
+    async report() { await delay(300); },
+
+    subscribe(h) {
+      const f = (e) => {
+        if (!uid) return;
+        if (e.type === 'message' && (e.row.recipient === uid || e.row.sender === uid)) h.onMessage?.(e.row);
+        else if (e.type === 'signal' && e.row.recipient === uid) h.onSignal?.(e.row);
+        else if (e.type === 'contacts' && e.ids.includes(uid)) h.onContactsChanged?.();
+        else if (e.type === 'profile') h.onProfileChanged?.(e.row);
+      };
+      const onStorage = (ev) => { if (ev.key === EVT && ev.newValue) { try { f(JSON.parse(ev.newValue).evt); } catch (e) {} } };
+      window.addEventListener('storage', onStorage);
+      local.add(f);
+      h.onStatus?.('SUBSCRIBED');
+      return () => { window.removeEventListener('storage', onStorage); local.delete(f); };
+    }
+  };
+}

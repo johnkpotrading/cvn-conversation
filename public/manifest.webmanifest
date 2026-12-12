@@ -1,0 +1,16 @@
+{
+  "name": "CVN Conversation",
+  "short_name": "CVN",
+  "description": "La messagerie nostalgique : Wizz, smileys, pseudos en couleurs, webcam.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#03203a",
+  "theme_color": "#0b5fa5",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
