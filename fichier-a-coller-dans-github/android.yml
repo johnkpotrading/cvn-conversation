@@ -1,0 +1,86 @@
+# Compile l'APK Android à chaque mise à jour, et le publie dans « Releases » (lien de téléchargement fixe)
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire la version web
+        run: npm run build
+
+      - name: Créer le projet Android
+        run: npx cap add android
+
+      - name: Icônes et écran de démarrage
+        run: npx --yes @capacitor/assets@4 generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#03203a' --splashBackgroundColorDark '#03203a'
+
+      - name: Fichier Firebase (notifications)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json ajouté"
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON absent : l'APK n'aura pas les notifications."
+          fi
+
+      - name: Notifications, popup Wizz, autorisations
+        run: python3 scripts/patch_android.py
+
+      - name: Synchroniser
+        run: npx cap sync android
+
+      - name: Compiler l'APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../CVN-Conversation.apk
+
+      - name: Garder l'APK dans les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CVN-Conversation-apk
+          path: CVN-Conversation.apk
+
+      - name: Publier dans Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest CVN-Conversation.apk \
+            --title "CVN Conversation – dernier APK" \
+            --notes "APK Android compilé automatiquement le $(date -u +'%d/%m/%Y à %H:%M') (UTC). Télécharge CVN-Conversation.apk sur ton téléphone pour l'installer." \
+            --prerelease

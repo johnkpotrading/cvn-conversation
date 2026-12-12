@@ -111,3 +111,20 @@ Ces points ne bloquent pas les tests entre amis, mais il faut les régler avant 
 5. **Juridique** : mentions légales, politique de confidentialité (RGPD) et conditions d'utilisation. Les signalements arrivent dans Supabase → **Table Editor → reports**. Pour supprimer un compte à la demande d'un utilisateur : **Authentication → Users**.
 6. **Offre gratuite Supabase** : elle suffit pour démarrer. Vérifie les limites sur supabase.com/pricing avant un gros lancement. Les projets gratuits inactifs peuvent être mis en pause.
 7. **Nom et logo** : dépose « CVN Conversation » à l'INPI avant de communiquer.
+
+---
+
+## Notifications (messages, Wizz, appels)
+
+Les notifications passent par **Firebase** (Google, gratuit) et par une petite fonction Supabase nommée `notify`. Fichiers concernés :
+- `supabase/notifications.sql` : appareils inscrits et envoi automatique à chaque message, Wizz ou appel ;
+- `supabase/functions/notify/index.ts` : la fonction qui transmet à Firebase ;
+- `android-extra/` et `scripts/patch_android.py` : le code Android (notifications, popup Wizz au milieu de l'écran) ;
+- `public/sw.js` : les notifications sur PC, Mac et iPhone (version web installée).
+
+Réglages côté utilisateur : **Réglages → Wizz et alertes** (activer les notifications, popup Wizz ou notification simple « WIZZ », bouton Tester).
+
+Secrets à créer :
+- GitHub → Settings → Secrets and variables → Actions : `GOOGLE_SERVICES_JSON` (contenu du fichier google-services.json) ;
+- Supabase → Edge Functions → Secrets : `CVN_PUSH_SECRET` (valeur affichée par notifications.sql) et `FIREBASE_SERVICE_ACCOUNT` (contenu du fichier JSON de compte de service Firebase).
+La fonction `notify` doit avoir la vérification JWT **désactivée** : elle vérifie elle-même le code secret.

@@ -1,0 +1,101 @@
+package fr.cvnconversation.app;
+
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.provider.Settings;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+/** Pont entre l'app web et Android : popup Wizz, réglages, conversation à ouvrir. */
+@CapacitorPlugin(name = "Cvn")
+public class CvnPlugin extends Plugin {
+    static final String EXTRA_CHAT = "cvn_chat";
+    private static volatile String pendingChat;
+    private static CvnPlugin instance;
+
+    static void takeIntent(Intent intent) {
+        if (intent == null) return;
+        String chat = intent.getStringExtra(EXTRA_CHAT);
+        if (chat == null || chat.isEmpty()) return;
+        intent.removeExtra(EXTRA_CHAT);
+        pendingChat = chat;
+        CvnPlugin p = instance;
+        if (p != null) {
+            JSObject data = new JSObject();
+            data.put("chat", chat);
+            p.notifyListeners("openChat", data, true);
+        }
+    }
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("cvn", Context.MODE_PRIVATE);
+    }
+
+    @Override
+    public void load() {
+        instance = this;
+        Notifier.createChannels(getContext());
+    }
+
+    @PluginMethod
+    public void getLaunchChat(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("chat", pendingChat);
+        pendingChat = null;
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void canDrawOverlays(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("value", Settings.canDrawOverlays(getContext()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openOverlaySettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getContext().getPackageName()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        i.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setPrefs(PluginCall call) {
+        JSObject d = call.getData();
+        SharedPreferences.Editor e = prefs(getContext()).edit();
+        if (d.has("wizzPopup")) e.putBoolean("wizzPopup", Boolean.TRUE.equals(call.getBoolean("wizzPopup", true)));
+        if (d.has("vibrate")) e.putBoolean("vibrate", Boolean.TRUE.equals(call.getBoolean("vibrate", true)));
+        if (d.has("messages")) e.putBoolean("messages", Boolean.TRUE.equals(call.getBoolean("messages", true)));
+        e.apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void testWizz(PluginCall call) {
+        Notifier.handle(getContext(), "wizz", "", call.getString("name", "CVN"), "vous a envoyé un Wizz !", true);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearNotifications(PluginCall call) {
+        NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancelAll();
+        call.resolve();
+    }
+}

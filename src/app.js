@@ -3,13 +3,14 @@ import { html, Logo, Pseudo } from './ui/common.js';
 import { AuthScreen } from './ui/auth.js';
 import { ContactsPanel } from './ui/contacts.js';
 import { ChatPanel } from './ui/chat.js';
-import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog } from './ui/dialogs.js';
+import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog, OverlayDialog } from './ui/dialogs.js';
 import { CallView } from './ui/callview.js';
 import { CallManager } from './call.js';
 import { play, vibrateWizz, notify, askNotify, canNotify, unlockAudio } from './effects.js';
 import { isOnline } from './data.js';
+import { isNative, Cvn, pushConfigured, pushStatus, enablePush, disablePush, syncNativePrefs, canDrawOverlays } from './push.js';
 
-const DEFAULT_SETTINGS = { theme: 'auto', vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
+const DEFAULT_SETTINGS = { theme: 'auto', push: true, wizzPopup: true, pushMessages: true, vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
 const loadSettings = () => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('cvn_settings') || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; } };
 
 export function App({ api, cfg }) {
@@ -29,6 +30,9 @@ export function App({ api, cfg }) {
   const [, setTick] = useState(0);
   const [netOk, setNetOk] = useState(true);
   const [authErr, setAuthErr] = useState('');
+  const [push, setPush] = useState({ state: 'unknown', error: '' });
+  const [overlayOk, setOverlayOk] = useState(true);
+  const [pushBanner, setPushBanner] = useState(false);
 
   // Thème clair / sombre, appliqué avant l'affichage
   const [sysDark, setSysDark] = useState(() => !!window.matchMedia?.('(prefers-color-scheme: dark)').matches);
@@ -141,6 +145,56 @@ export function App({ api, cfg }) {
     return () => { unsub(); clearInterval(hb); clearInterval(tk); clearInterval(rc); document.removeEventListener('visibilitychange', vis); };
   }, [phase, me?.id]);
 
+  // ---------- Notifications ----------
+  const refreshPush = async () => {
+    const st = await pushStatus(cfg);
+    setPush((p) => ({ ...p, state: st }));
+    if (isNative) setOverlayOk(await canDrawOverlays());
+    return st;
+  };
+  const turnOnPush = async (silent) => {
+    try {
+      await enablePush(api, cfg);
+      setPush({ state: 'granted', error: '' });
+      setPushBanner(false);
+      if (!silent) toast('Notifications activées sur cet appareil.');
+      if (isNative && R.current.settings.wizzPopup !== false && !(await canDrawOverlays())) {
+        let asked = false; try { asked = localStorage.getItem('cvn_overlay_asked') === '1'; } catch (e) {}
+        if (!asked) { try { localStorage.setItem('cvn_overlay_asked', '1'); } catch (e) {} setModal({ t: 'overlay' }); }
+      }
+    } catch (e) {
+      setPush({ state: await pushStatus(cfg), error: e.message });
+      if (!silent) toast(e.message, 'err');
+    }
+  };
+  const turnOffPush = async () => { await disablePush(api); setPush({ state: 'off', error: '' }); };
+
+  useEffect(() => { syncNativePrefs(settings); }, [settings.wizzPopup, settings.vibrate, settings.pushMessages]);
+
+  useEffect(() => {
+    if (phase !== 'app' || !me) return;
+    (async () => {
+      const st = await refreshPush();
+      if (st === 'unconfigured' || st === 'unsupported' || settings.push === false) return;
+      if (isNative || st === 'granted') turnOnPush(true);
+      else if (st === 'prompt') { let no = false; try { no = localStorage.getItem('cvn_push_banner_no') === '1'; } catch (e) {} if (!no) setPushBanner(true); }
+    })();
+    // Conversation demandée par une notification ou la popup Wizz
+    const openFromNotif = (id) => { if (id && R.current.contacts.some((c) => c.id === id)) openChat(id); else if (id) setTimeout(() => openChat(id), 1500); };
+    const params = new URLSearchParams(location.search);
+    if (params.get('chat')) { openFromNotif(params.get('chat')); history.replaceState(null, '', location.pathname); }
+    const onSw = (e) => { if (e.data?.type === 'open-chat') openFromNotif(e.data.chat); };
+    navigator.serviceWorker?.addEventListener('message', onSw);
+    let sub = null;
+    if (isNative) {
+      Cvn.getLaunchChat().then((r) => openFromNotif(r?.chat)).catch(() => {});
+      Cvn.addListener('openChat', (r) => openFromNotif(r?.chat)).then((h) => { sub = h; }).catch(() => {});
+    }
+    const vis = () => { if (!document.hidden && isNative) { Cvn.clearNotifications().catch(() => {}); canDrawOverlays().then(setOverlayOk); } };
+    document.addEventListener('visibilitychange', vis); vis();
+    return () => { navigator.serviceWorker?.removeEventListener('message', onSw); sub?.remove?.(); document.removeEventListener('visibilitychange', vis); };
+  }, [phase, me?.id]);
+
   // ---------- Actions ----------
   async function openChat(id) {
     setActive(id);
@@ -185,7 +239,7 @@ export function App({ api, cfg }) {
   };
   const setStatus = async (status) => { try { await api.updateProfile({ status }); setMe({ ...me, status }); } catch (e) { toast(e.message, 'err'); } };
   const respond = async (id, ok) => { try { await api.respondContact(id, ok); await refreshContacts(); if (ok) toast('Vous êtes maintenant amis !'); } catch (e) { toast(e.message, 'err'); } };
-  const logout = async () => { mgr.current.hangUp(); await api.signOut(); setModal(null); setPhase('auth'); setMe(null); setContacts([]); setMsgs({}); setActive(null); loaded.current.clear(); };
+  const logout = async () => { mgr.current.hangUp(); await disablePush(api).catch(() => {}); await api.signOut(); setModal(null); setPhase('auth'); setMe(null); setContacts([]); setMsgs({}); setActive(null); loaded.current.clear(); };
 
   // Efface l'indicateur « écrit… » au bout de 6 s
   useEffect(() => {
@@ -203,6 +257,9 @@ export function App({ api, cfg }) {
 
   return html`<div class="desk">
     ${api.mode === 'demo' ? html`<div class="demo-bar">Mode démo : rien n'est envoyé sur Internet. Ajoute ta base Supabase dans config.js pour la vraie messagerie.</div>` : null}
+    ${pushBanner ? html`<div class="push-bar"><span>Active les notifications pour recevoir les messages et les Wizz même quand CVN est fermée.</span>
+      <button class="btn-green sm" onClick=${() => turnOnPush(false)}>Activer</button>
+      <button class="link" onClick=${() => { setPushBanner(false); try { localStorage.setItem('cvn_push_banner_no', '1'); } catch (e) {} }}>Plus tard</button></div>` : null}
     ${!netOk ? html`<div class="demo-bar warn">Connexion au serveur perdue… reconnexion en cours.</div>` : null}
     <div class="panes">
       <${ContactsPanel} me=${me} contacts=${contacts} active=${active} unread=${unread}
@@ -221,7 +278,13 @@ export function App({ api, cfg }) {
 
     ${modal?.t === 'add' ? html`<${AddContact} api=${api} toast=${toast} onClose=${() => { setModal(null); refreshContacts(); }} />` : null}
     ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
+    ${modal?.t === 'overlay' ? html`<${OverlayDialog} onClose=${() => setModal(null)} onAllow=${() => { Cvn.openOverlaySettings().catch(() => {}); setModal(null); }}
+        onSimple=${() => { setSettings({ ...settings, wizzPopup: false }); setModal(null); }} />` : null}
     ${modal?.t === 'settings' ? html`<${SettingsDialog} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}
+        push=${push} pushReady=${pushConfigured(cfg)} isNative=${isNative} overlayOk=${overlayOk}
+        onPushOn=${() => { setSettings({ ...settings, push: true }); turnOnPush(false); }} onPushOff=${() => { setSettings({ ...settings, push: false }); turnOffPush(); }}
+        onOverlay=${() => Cvn.openOverlaySettings().catch(() => {})} onNotifSettings=${() => Cvn.openNotificationSettings().catch(() => {})}
+        onTestWizz=${() => Cvn.testWizz({ name: me.pseudo }).catch((e) => toast(e.message, 'err'))}
         canNotify=${canNotify()} onAskNotify=${async () => toast((await askNotify()) ? 'Notifications activées.' : 'Notifications refusées par le navigateur.')}
         onMeChanged=${refreshMe} onUnblock=${async (id) => { await api.unblockContact(id); refreshContacts(); }} onLogout=${logout} onClose=${() => setModal(null)} />` : null}
     ${modal?.t === 'report' ? html`<${ReportDialog} c=${modal.c} onClose=${() => setModal(null)} onSend=${async (reason, block) => {

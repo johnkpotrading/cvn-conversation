@@ -130,6 +130,9 @@ export function createSupabaseApi(cfg) {
       fail(error);
     },
 
+    async registerPushToken(token, platform) { const { error } = await sb.rpc('register_push_token', { p_token: token, p_platform: platform }); fail(error); },
+    async unregisterPushToken(token) { const { error } = await sb.rpc('unregister_push_token', { p_token: token }); fail(error); },
+
     async report(target, reason, messageId = null) {
       const { error } = await sb.from('reports').insert({ reporter: uid, target, reason, message_id: messageId });
       fail(error);

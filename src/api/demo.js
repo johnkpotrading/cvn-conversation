@@ -205,6 +205,8 @@ export function createDemoApi() {
     },
 
     async report() { await delay(300); },
+    async registerPushToken() {},
+    async unregisterPushToken() {},
 
     subscribe(h) {
       const f = (e) => {

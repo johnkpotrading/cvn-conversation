@@ -1,0 +1,50 @@
+"""Ajoute au projet Android généré par Capacitor ce qu'il faut pour CVN :
+autorisations, notifications Firebase, popup Wizz, icône de notification."""
+import os, re, shutil, sys
+
+APP = 'android/app/src/main'
+PKG_DIR = os.path.join(APP, 'java', 'fr', 'cvnconversation', 'app')
+os.makedirs(PKG_DIR, exist_ok=True)
+
+for f in os.listdir('android-extra/java'):
+    shutil.copy(os.path.join('android-extra/java', f), os.path.join(PKG_DIR, f))
+    print('copié', f)
+for root, _, files in os.walk('android-extra/res'):
+    for f in files:
+        rel = os.path.relpath(os.path.join(root, f), 'android-extra/res')
+        dst = os.path.join(APP, 'res', rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy(os.path.join(root, f), dst)
+        print('copié', rel)
+
+path = os.path.join(APP, 'AndroidManifest.xml')
+m = open(path, encoding='utf-8').read()
+if 'xmlns:tools=' not in m:
+    m = m.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android"',
+                  '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:tools="http://schemas.android.com/tools"', 1)
+perms = ['CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'VIBRATE', 'POST_NOTIFICATIONS', 'SYSTEM_ALERT_WINDOW', 'WAKE_LOCK']
+add = ''
+for p in perms:
+    if f'android.permission.{p}"' not in m:
+        add += f'    <uses-permission android:name="android.permission.{p}" />\n'
+if 'android.hardware.camera"' not in m:
+    add += '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
+m = m.replace('</manifest>', add + '</manifest>')
+services = '''
+        <!-- Notifications CVN : remplace le service par défaut du plugin -->
+        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />
+        <service android:name=".CvnMessagingService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="cvn_messages" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_cvn" />
+'''
+if 'CvnMessagingService' not in m:
+    m = re.sub(r'(\s*)</application>', services + r'\1</application>', m, count=1)
+open(path, 'w', encoding='utf-8').write(m)
+print(m)
+
+if not os.path.exists('android/app/google-services.json'):
+    print('ATTENTION : google-services.json absent, les notifications ne marcheront pas dans cet APK.', file=sys.stderr)

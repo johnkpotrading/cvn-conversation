@@ -104,7 +104,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast }) {
 }
 
 // ---------- Réglages ----------
-export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged }) {
+export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged, push = {}, pushReady, isNative, overlayOk, onPushOn, onPushOff, onOverlay, onNotifSettings, onTestWizz }) {
   const [sec, setSec] = useState('gen');
   const [pw, setPw] = useState('');
   const s = settings;
@@ -125,11 +125,30 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
       <nav>${SECS.map(([k, n]) => html`<button class=${sec === k ? 'on' : ''} onClick=${() => setSec(k)}>${n}</button>`)}</nav>
       <div class="set-body">
         ${sec === 'wizz' ? html`<h3>Wizz et alertes</h3>
+          <div class="pop-title">Notifications sur cet appareil</div>
+          ${!pushReady ? html`<p class="small">Les notifications ne sont pas encore configurées sur ce serveur CVN (Firebase).</p>`
+            : push.state === 'unsupported' ? html`<p class="small">Ce navigateur ne gère pas les notifications. Sur iPhone, installe d'abord CVN sur l'écran d'accueil (Partager → Sur l'écran d'accueil).</p>`
+            : html`${row(isNative ? 'Recevoir les notifications' : 'Notifications sur ce navigateur',
+                push.state === 'granted' && s.push !== false ? 'Activées : messages, Wizz et appels arrivent même quand CVN est fermée.'
+                  : push.state === 'denied' ? (isNative ? 'Bloquées dans les réglages Android.' : 'Bloquées par le navigateur : clique le cadenas à gauche de l’adresse pour les autoriser.')
+                  : 'Désactivées.',
+                push.state === 'denied' && isNative ? html`<button class="btn" onClick=${onNotifSettings}>Ouvrir les réglages</button>`
+                  : push.state === 'granted' && s.push !== false ? html`<button class="btn" onClick=${onPushOff}>Désactiver</button>`
+                  : html`<button class="btn-green sm" onClick=${onPushOn}>Activer</button>`)}
+              ${push.error ? html`<p class="msg err">${push.error}</p>` : null}
+              ${isNative ? row('Notifications des messages', 'Une notification pour chaque nouveau message.', html`<${Switch} on=${s.pushMessages !== false} label="Notifications des messages" onChange=${(v) => set('pushMessages', v)} />`) : null}`}
+          ${isNative ? html`
+            ${row('Wizz en popup au milieu de l’écran', 'Quand CVN est fermée : une fenêtre WIZZ ! s’affiche par-dessus tes applis et vibre. Sinon : simple notification « WIZZ ».',
+              html`<${Switch} on=${s.wizzPopup !== false} label="Wizz en popup" onChange=${(v) => set('wizzPopup', v)} />`)}
+            ${s.wizzPopup !== false && !overlayOk ? html`<div class="msg">Pour la popup, Android demande l'autorisation « Afficher par-dessus les autres applis ». <button class="btn sm" onClick=${onOverlay}>Autoriser</button></div>` : null}
+            ${row('Tester le Wizz', 'Montre ce que tes amis verront quand ils reçoivent un Wizz.', html`<button class="btn" onClick=${onTestWizz}>Tester</button>`)}`
+          : html`<p class="small">Sur PC, le Wizz arrive comme une notification « WIZZ ! » qui reste affichée jusqu'à ce que tu cliques dessus.</p>`}
+          <div class="pop-title" style="margin-top:12px">Quand CVN est ouverte</div>
           ${row('Recevoir les Wizz', 'Tes amis peuvent t’envoyer des Wizz.', html`<${Switch} on=${me.accept_wizz !== false} label="Recevoir les Wizz" onChange=${async (v) => { try { await api.updateProfile({ accept_wizz: v }); onMeChanged(); } catch (e) { toast(e.message, 'err'); } }} />`)}
           ${tog('vibrate', 'Faire vibrer l’écran lors d’un Wizz', 'Désactive-le si les secousses te dérangent : la conversation s’ouvrira quand même.')}
           ${tog('openOnWizz', 'Ouvrir la conversation quand je reçois un Wizz', 'Comme à l’époque : la fenêtre passe devant.')}
           ${tog('notifyOnline', 'M’avertir quand un ami se connecte', 'Petite bulle en bas de l’écran.')}
-          ${canNotify ? row('Notifications du navigateur', 'Être prévenu des messages quand CVN est en arrière-plan.', html`<button class="btn" onClick=${onAskNotify}>Activer</button>`) : null}` : null}
+` : null}
         ${sec === 'sons' ? html`<h3>Sons</h3>
           ${tog('sound', 'Activer les sons', 'Coupe tous les sons de CVN d’un coup.')}
           ${row('Volume', '', html`<input type="range" min="0" max="100" value=${s.volume} onInput=${(e) => set('volume', +e.target.value)} aria-label="Volume" />`)}
@@ -171,5 +190,16 @@ export function ReportDialog({ c, onClose, onSend }) {
 export function ConfirmDialog({ title, text, okLabel, danger, onOk, onClose }) {
   return html`<${Modal} title=${title} onClose=${onClose}>
     <div class="dlg"><p>${text}</p><div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button><button class=${danger ? 'btn-red' : 'btn-green'} onClick=${() => { onOk(); onClose(); }}>${okLabel}</button></div></div>
+  <//>`;
+}
+
+// ---------- Autorisation de la popup Wizz (Android) ----------
+export function OverlayDialog({ onAllow, onSimple, onClose }) {
+  return html`<${Modal} title="Popup Wizz" onClose=${onClose}>
+    <div class="dlg">
+      <p><b>Pour que le Wizz s'affiche en grand au milieu de l'écran</b>, même quand tu es dans une autre appli, Android demande une autorisation spéciale.</p>
+      <p class="small">Dans l'écran qui va s'ouvrir, active <b>« Autoriser l'affichage par-dessus d'autres applis »</b> pour CVN Conversation, puis reviens dans CVN.</p>
+      <div class="dlg-foot"><button class="btn" onClick=${onSimple}>Non, notification simple</button><button class="btn-green" onClick=${onAllow}>Autoriser</button></div>
+    </div>
   <//>`;
 }
