@@ -190,7 +190,7 @@ export function App({ api, cfg }) {
   // ---------- « Ce que j'écoute » automatique (Android) ----------
   const [musicAccess, setMusicAccess] = useState(true);
   useEffect(() => {
-    if (phase !== 'app' || !isNative || !settings.nowPlaying) return;
+    if (true || phase !== 'app' || !isNative || !settings.nowPlaying) return; // lecture auto désactivée (Play Protect)
     let stop = false; let last = null;
     const tick = async () => {
       if (stop || document.hidden) return;
@@ -354,7 +354,7 @@ export function App({ api, cfg }) {
     </div>
 
     ${modal?.t === 'add' ? html`<${AddContact} api=${api} toast=${toast} onClose=${() => { setModal(null); refreshContacts(); }} />` : null}
-    ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} nowPlaying=${isNative && settings.nowPlaying} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
+    ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} nowPlaying=${false} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
     ${modal?.t === 'overlay' ? html`<${OverlayDialog} onClose=${() => setModal(null)} onAllow=${() => { Cvn.openOverlaySettings().catch(() => {}); setModal(null); }}
         onSimple=${() => { setSettings({ ...settings, wizzPopup: false }); setModal(null); }} />` : null}
     ${modal?.t === 'settings' ? html`<${SettingsDialog} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}

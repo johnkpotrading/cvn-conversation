@@ -150,10 +150,7 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
           ${row('Son des nouveaux messages', '', html`<select value=${s.msgSound} onChange=${(e) => set('msgSound', e.target.value)}><option value="message">Ding classique</option><option value="bulle">Bulle</option><option value="clochette">Clochette</option><option value="aucun">Aucun</option></select>`)}` : null}
         ${sec === 'gen' ? html`<h3>Général</h3>
           ${row('Thème', 'Clair, sombre, ou comme ton appareil.', html`<select value=${s.theme} onChange=${(e) => set('theme', e.target.value)} aria-label="Thème"><option value="auto">Automatique</option><option value="clair">Clair</option><option value="sombre">Sombre</option></select>`)}
-          ${isNative ? html`${row('Partager ce que j\u2019écoute', 'Comme sur MSN : tes amis voient « ♪ Artiste – Titre » quand tu écoutes de la musique sur ton téléphone (Spotify, Deezer, YouTube Music…).',
-              html`<${Switch} on=${!!s.nowPlaying} label="Partager ce que j'écoute" onChange=${onNowPlaying} />`)}
-            ${s.nowPlaying && !musicAccess ? html`<div class="msg">Android demande l'« accès aux notifications » pour lire la musique en cours. Active <b>CVN Conversation</b> dans la liste, puis reviens. <button class="btn sm" onClick=${onMusicAccess}>Ouvrir</button></div>` : null}`
-            : html`<p class="small">♪ Pour afficher ce que tu écoutes sur PC : Mon profil → « Ce que j'écoute ».</p>`}
+          <p class="small">♪ Pour afficher ce que tu écoutes : Mon profil → « Ce que j'écoute ».</p>
           ${row('Appels webcam', 'Mode MSN : deux petits carrés (ton ami en haut à droite, toi en bas à droite), la conversation reste visible. Plein écran : comme les applis d\u2019appel vidéo actuelles.',
             html`<select value=${s.callMode || 'msn'} onChange=${(e) => set('callMode', e.target.value)} aria-label="Mode des appels webcam"><option value="msn">Mode MSN (petits carrés)</option><option value="full">Plein écran</option></select>`)}
           ${tog('enterSends', 'Entrée envoie le message', 'Maj + Entrée pour aller à la ligne.')}

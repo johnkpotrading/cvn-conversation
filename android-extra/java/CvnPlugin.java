@@ -122,29 +122,9 @@ public class CvnPlugin extends Plugin {
     @PluginMethod
     public void getNowPlaying(PluginCall call) {
         JSObject r = new JSObject();
-        r.put("access", hasMusicAccess());
+        r.put("access", false);
         r.put("playing", false);
-        if (!hasMusicAccess()) { call.resolve(r); return; }
-        try {
-            MediaSessionManager msm = (MediaSessionManager) getContext().getSystemService(Context.MEDIA_SESSION_SERVICE);
-            List<MediaController> list = msm.getActiveSessions(new ComponentName(getContext(), CvnMediaListener.class));
-            for (MediaController mc : list) {
-                PlaybackState st = mc.getPlaybackState();
-                MediaMetadata md = mc.getMetadata();
-                if (st == null || md == null || st.getState() != PlaybackState.STATE_PLAYING) continue;
-                String title = md.getString(MediaMetadata.METADATA_KEY_TITLE);
-                String artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
-                if (artist == null || artist.isEmpty()) artist = md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
-                if (title == null || title.isEmpty()) continue;
-                r.put("playing", true);
-                r.put("title", title);
-                r.put("artist", artist == null ? "" : artist);
-                r.put("app", mc.getPackageName());
-                break;
-            }
-        } catch (SecurityException e) {
-            r.put("access", false);
-        } catch (Exception ignored) {}
+        // Lecture automatique désactivée : l'accès aux notifications fait bloquer l'APK par Google Play Protect.
         call.resolve(r);
     }
 

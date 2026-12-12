@@ -44,13 +44,6 @@ services = '''
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-        <!-- « Ce que j'écoute » : lire la musique en cours (accès accordé par l'utilisateur) -->
-        <service android:name=".CvnMediaListener" android:label="CVN Conversation : ce que j'écoute"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="cvn_messages" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_cvn" />
 '''
@@ -69,3 +62,29 @@ if 'firebase-messaging' not in g:
 
 if not os.path.exists('android/app/google-services.json'):
     print('ATTENTION : google-services.json absent, les notifications ne marcheront pas dans cet APK.', file=sys.stderr)
+
+
+# ---------- Signature fixe : permet d'installer chaque nouvel APK par-dessus l'ancien ----------
+ks_b64 = os.environ.get('CVN_KEYSTORE', '').strip()
+ks_pw = os.environ.get('CVN_KEYSTORE_PASSWORD', '').strip()
+if ks_b64 and ks_pw:
+    import base64
+    with open('android/app/cvn-release.keystore', 'wb') as f:
+        f.write(base64.b64decode(ks_b64))
+    g = open('android/app/build.gradle').read()
+    if 'cvn-release.keystore' not in g:
+        block = (
+            "    signingConfigs {\n"
+            "        debug {\n"
+            "            storeFile file('cvn-release.keystore')\n"
+            "            storePassword System.getenv('CVN_KEYSTORE_PASSWORD')\n"
+            "            keyAlias 'cvn'\n"
+            "            keyPassword System.getenv('CVN_KEYSTORE_PASSWORD')\n"
+            "        }\n"
+            "    }\n"
+        )
+        g = g.replace('android {\n', 'android {\n' + block, 1)
+        open('android/app/build.gradle', 'w').write(g)
+    print('Signature CVN fixe activée')
+else:
+    print("::warning::Secrets CVN_KEYSTORE / CVN_KEYSTORE_PASSWORD absents : signature de test aléatoire (il faudra désinstaller avant chaque mise à jour).")
