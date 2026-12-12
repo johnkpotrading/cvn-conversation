@@ -46,5 +46,13 @@ if 'CvnMessagingService' not in m:
 open(path, 'w', encoding='utf-8').write(m)
 print(m)
 
+# Le code CVN utilise Firebase Messaging directement : il faut le déclarer dans l'appli
+gradle = 'android/app/build.gradle'
+g = open(gradle, encoding='utf-8').read()
+if 'firebase-messaging' not in g:
+    g = re.sub(r'(\ndependencies\s*\{)', r'\1\n    implementation "com.google.firebase:firebase-messaging:25.0.1"', g, count=1)
+    open(gradle, 'w', encoding='utf-8').write(g)
+    print('firebase-messaging ajouté à app/build.gradle')
+
 if not os.path.exists('android/app/google-services.json'):
     print('ATTENTION : google-services.json absent, les notifications ne marcheront pas dans cet APK.', file=sys.stderr)
