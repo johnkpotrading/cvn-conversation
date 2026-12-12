@@ -1,14 +1,14 @@
 import { useState } from 'preact/hooks';
 import { html, Logo, Win } from './common.js';
 
-export function AuthScreen({ api, onLoggedIn }) {
+export function AuthScreen({ api, onLoggedIn, initialError = '' }) {
   const [tab, setTab] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pseudo, setPseudo] = useState('');
   const [status, setStatus] = useState('online');
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(initialError);
   const [info, setInfo] = useState('');
 
   const submit = async (e) => {

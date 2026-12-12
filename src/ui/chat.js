@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'preact/hooks';
 import { html, Avatar, Pseudo, Dot, Icon, Smiley, BoltIcon, Win } from './common.js';
-import { SMILEYS, WINKS, GIFS, FONTS, COLORS, BGS, parseSmileys, statusLabel, fmtSize, fmtTime } from '../data.js';
+import { SMILEYS, WINKS, GIFS, FONTS, COLORS, BGS, parseSmileys, statusLabel, fmtSize, fmtTime, isDark, ink } from '../data.js';
 
 const DEFAULT_STYLE = { font: 0, color: '#13283a', bold: false, italic: false };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
@@ -8,7 +8,7 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 
 function styleOf(st) {
   const s = { ...DEFAULT_STYLE, ...(st || {}) };
-  return { fontFamily: (FONTS[s.font] || FONTS[0]).css, color: s.color, fontWeight: s.bold ? 700 : 400, fontStyle: s.italic ? 'italic' : 'normal' };
+  return { fontFamily: (FONTS[s.font] || FONTS[0]).css, color: ink(s.color), fontWeight: s.bold ? 700 : 400, fontStyle: s.italic ? 'italic' : 'normal' };
 }
 
 function FileMsg({ api, meta }) {
@@ -70,7 +70,9 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
     };
     r.readAsDataURL(f); e.target.value = '';
   };
-  const bgCss = bg === 'perso' && customBg ? `center / cover no-repeat url("${customBg}")` : (BGS.find((b) => b.id === bg) || BGS[0]).css;
+  const dark = isDark();
+  const bgOf = (b) => (dark ? b.dark : b.css);
+  const bgCss = bg === 'perso' && customBg ? `center / cover no-repeat url("${customBg}")` : bgOf(BGS.find((b) => b.id === bg) || BGS[0]);
 
   // Regroupe les messages consécutifs d'une même personne
   let prev = null;
@@ -145,7 +147,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
             <div class="pop-title">Police</div>
             <div class="grid2">${FONTS.map((f, i) => html`<button class=${'cell' + (st.font === i ? ' sel' : '')} style=${{ fontFamily: f.css }} onClick=${() => setStyle({ font: i })}>${f.name}</button>`)}</div>
             <div class="pop-title">Couleur</div>
-            <div class="swatches">${COLORS.map((x) => html`<button class=${'sw' + (st.color === x.hex ? ' sel' : '')} style=${{ background: x.hex }} aria-label=${x.label} onClick=${() => setStyle({ color: x.hex })}></button>`)}</div>
+            <div class="swatches">${COLORS.map((x) => html`<button class=${'sw' + (st.color === x.hex ? ' sel' : '')} style=${{ background: ink(x.hex) }} aria-label=${x.label} onClick=${() => setStyle({ color: x.hex })}></button>`)}</div>
             <div class="row-gap">
               <button class=${'cell sq' + (st.bold ? ' sel' : '')} style="font-weight:800" onClick=${() => setStyle({ bold: !st.bold })} aria-label="Gras">G</button>
               <button class=${'cell sq' + (st.italic ? ' sel' : '')} style="font-style:italic" onClick=${() => setStyle({ italic: !st.italic })} aria-label="Italique">I</button>
@@ -170,7 +172,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
           ${menu === 'bg' ? html`<div class="pop">
             <div class="pop-title">Fond de la conversation (visible par toi)</div>
             <div class="grid3">
-              ${BGS.map((b) => html`<button class=${'bg-btn' + (bg === b.id ? ' sel' : '')} onClick=${() => pickBg(b.id)}><span style=${{ background: b.css }}></span>${b.name}</button>`)}
+              ${BGS.map((b) => html`<button class=${'bg-btn' + (bg === b.id ? ' sel' : '')} onClick=${() => pickBg(b.id)}><span style=${{ background: bgOf(b) }}></span>${b.name}</button>`)}
               ${customBg ? html`<button class=${'bg-btn' + (bg === 'perso' ? ' sel' : '')} onClick=${() => pickBg('perso')}><span style=${{ background: `center / cover url("${customBg}")` }}></span>Mon image</button>` : null}
             </div>
             <button class="btn dashed" onClick=${() => bgIn.current?.click()}>+ Importer ma propre image</button>

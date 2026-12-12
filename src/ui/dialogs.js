@@ -105,7 +105,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast }) {
 
 // ---------- Réglages ----------
 export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged }) {
-  const [sec, setSec] = useState('wizz');
+  const [sec, setSec] = useState('gen');
   const [pw, setPw] = useState('');
   const s = settings;
   const set = (k, v) => setSettings({ ...s, [k]: v });
@@ -119,7 +119,7 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = 'mes-donnees-cvn.json'; a.click();
   };
-  const SECS = [['wizz', 'Wizz et alertes'], ['sons', 'Sons'], ['gen', 'Général'], ['priv', 'Confidentialité'], ['compte', 'Compte']];
+  const SECS = [['gen', 'Général'], ['wizz', 'Wizz et alertes'], ['sons', 'Sons'], ['priv', 'Confidentialité'], ['compte', 'Compte']];
   return html`<${Modal} title="Réglages" onClose=${onClose} wide>
     <div class="settings">
       <nav>${SECS.map(([k, n]) => html`<button class=${sec === k ? 'on' : ''} onClick=${() => setSec(k)}>${n}</button>`)}</nav>
@@ -135,6 +135,7 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
           ${row('Volume', '', html`<input type="range" min="0" max="100" value=${s.volume} onInput=${(e) => set('volume', +e.target.value)} aria-label="Volume" />`)}
           ${row('Son des nouveaux messages', '', html`<select value=${s.msgSound} onChange=${(e) => set('msgSound', e.target.value)}><option value="message">Ding classique</option><option value="bulle">Bulle</option><option value="clochette">Clochette</option><option value="aucun">Aucun</option></select>`)}` : null}
         ${sec === 'gen' ? html`<h3>Général</h3>
+          ${row('Thème', 'Clair, sombre, ou comme ton appareil.', html`<select value=${s.theme} onChange=${(e) => set('theme', e.target.value)} aria-label="Thème"><option value="auto">Automatique</option><option value="clair">Clair</option><option value="sombre">Sombre</option></select>`)}
           ${tog('enterSends', 'Entrée envoie le message', 'Maj + Entrée pour aller à la ligne.')}
           ${tog('showTyping', 'Montrer quand j’écris', 'Tes amis voient « est en train d’écrire… ».')}` : null}
         ${sec === 'priv' ? html`<h3>Confidentialité et sécurité</h3>

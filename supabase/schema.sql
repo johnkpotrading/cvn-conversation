@@ -275,3 +275,13 @@ create policy "fichiers : j'envoie à mes amis" on storage.objects for insert to
 drop policy if exists "fichiers : lus par l'expéditeur et le destinataire" on storage.objects;
 create policy "fichiers : lus par l'expéditeur et le destinataire" on storage.objects for select to authenticated
   using (bucket_id = 'files' and auth.uid()::text in ((storage.foldername(name))[1], (storage.foldername(name))[2]));
+
+-- ---------- Droits d'accès des utilisateurs connectés ----------
+-- (Les nouveaux projets Supabase ne les donnent plus automatiquement.)
+grant usage on schema public to anon, authenticated;
+grant select, update on public.profiles to authenticated;
+grant select on public.contacts to authenticated;
+grant select, insert on public.messages to authenticated;
+grant select, insert, delete on public.signals to authenticated;
+grant insert on public.reports to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

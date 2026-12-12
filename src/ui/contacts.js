@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { html, Avatar, Pseudo, Dot, Icon, Logo, Win } from './common.js';
 import { STATUSES, isOnline } from '../data.js';
 
-export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, onRespond, onAdd, onProfile, onSettings, onLogout }) {
+export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, onRespond, onAdd, onProfile, onSettings, onLogout, dark, onToggleTheme }) {
   const [q, setQ] = useState('');
   const [openOn, setOpenOn] = useState(true);
   const [openOff, setOpenOff] = useState(true);
@@ -44,6 +44,7 @@ export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, 
         ${menu ? html`<div class="menu" onClick=${() => setMenu(false)}>
           <button onClick=${onProfile}><${Icon} name="user" size=${16} /> Mon profil</button>
           <button onClick=${onSettings}><${Icon} name="gear" size=${16} /> Réglages</button>
+          <button onClick=${onToggleTheme}><${Icon} name=${dark ? 'sun' : 'moon'} size=${16} /> ${dark ? 'Thème clair' : 'Thème sombre'}</button>
           <button onClick=${onLogout}><${Icon} name="logout" size=${16} /> Me déconnecter</button>
         </div>` : null}
       </div>

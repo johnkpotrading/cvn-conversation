@@ -9,7 +9,7 @@ import { CallManager } from './call.js';
 import { play, vibrateWizz, notify, askNotify, canNotify, unlockAudio } from './effects.js';
 import { isOnline } from './data.js';
 
-const DEFAULT_SETTINGS = { vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
+const DEFAULT_SETTINGS = { theme: 'auto', vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
 const loadSettings = () => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('cvn_settings') || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; } };
 
 export function App({ api, cfg }) {
@@ -28,6 +28,23 @@ export function App({ api, cfg }) {
   const [call, setCall] = useState(null);
   const [, setTick] = useState(0);
   const [netOk, setNetOk] = useState(true);
+  const [authErr, setAuthErr] = useState('');
+
+  // Thème clair / sombre, appliqué avant l'affichage
+  const [sysDark, setSysDark] = useState(() => !!window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)'); if (!mq) return;
+    const f = (e) => setSysDark(e.matches); mq.addEventListener?.('change', f);
+    return () => mq.removeEventListener?.('change', f);
+  }, []);
+  const dark = settings.theme === 'sombre' || (settings.theme === 'auto' && sysDark);
+  const root = document.documentElement;
+  if (root.dataset.theme !== (dark ? 'dark' : 'light')) {
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#06121c' : '#0b5fa5');
+  }
+  const toggleTheme = () => setSettings({ ...settings, theme: dark ? 'clair' : 'sombre' });
 
   const R = useRef({});
   R.current = { me, contacts, active, settings, msgs };
@@ -55,7 +72,7 @@ export function App({ api, cfg }) {
       await api.heartbeat();
       await refreshContacts();
       setPhase('app');
-    } catch (e) { toast(e.message, 'err'); setPhase('auth'); }
+    } catch (e) { setAuthErr('Connexion réussie, mais ton profil n\u2019a pas pu être chargé : ' + e.message); setPhase('auth'); }
   };
 
   useEffect(() => {
@@ -179,7 +196,7 @@ export function App({ api, cfg }) {
   useEffect(() => { const n = Object.values(unread).reduce((a, b) => a + b, 0); document.title = (n ? `(${n}) ` : '') + 'CVN Conversation'; }, [unread]);
 
   if (phase === 'loading') return html`<div class="splash"><${Logo} size=${120} /><p>Chargement…</p></div>`;
-  if (phase === 'auth') return html`<${AuthScreen} api=${api} onLoggedIn=${(st) => { setPhase('loading'); enter(st); }} />`;
+  if (phase === 'auth') return html`<${AuthScreen} api=${api} initialError=${authErr} onLoggedIn=${(st) => { setAuthErr(''); setPhase('loading'); enter(st); }} />`;
 
   const c = contacts.find((x) => x.id === active && x.state === 'accepted');
   const peer = call?.peer ? contacts.find((x) => x.id === call.peer) || { pseudo: 'Ami' } : null;
@@ -190,7 +207,8 @@ export function App({ api, cfg }) {
     <div class="panes">
       <${ContactsPanel} me=${me} contacts=${contacts} active=${active} unread=${unread}
         onOpen=${openChat} onStatus=${setStatus} onRespond=${respond}
-        onAdd=${() => setModal({ t: 'add' })} onProfile=${() => setModal({ t: 'profile' })} onSettings=${() => setModal({ t: 'settings' })} onLogout=${logout} />
+        onAdd=${() => setModal({ t: 'add' })} onProfile=${() => setModal({ t: 'profile' })} onSettings=${() => setModal({ t: 'settings' })} onLogout=${logout}
+        dark=${dark} onToggleTheme=${toggleTheme} />
       ${c ? html`<${ChatPanel} key=${c.id} api=${api} me=${me} c=${c} messages=${msgs[c.id] || []} typing=${typing[c.id] && Date.now() - typing[c.id] < 6000}
           settings=${settings} shake=${shake} wink=${wink}
           onSend=${onSend} onWizz=${onWizz} onWink=${onWink} onGif=${onGif} onFile=${onFile} onTyping=${onTyping} onCall=${onCall}

@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { statusColor } from '../data.js';
+import { statusColor, ink } from '../data.js';
 
 export const html = htm.bind(h);
 
@@ -35,8 +35,8 @@ export function Logo({ size = 40 }) {
 export function Pseudo({ p, cls = '', fallback = '#13283a' }) {
   const text = p?.pseudo || '';
   const colors = Array.isArray(p?.pseudo_colors) ? p.pseudo_colors : [];
-  if (!colors.length) return html`<span class=${'pseudo ' + cls} style=${{ color: fallback }}>${text}</span>`;
-  return html`<span class=${'pseudo ' + cls}>${Array.from(text).map((ch, i) => html`<span style=${{ color: colors[i] || fallback }}>${ch}</span>`)}</span>`;
+  if (!colors.length) return html`<span class=${'pseudo ' + cls} style=${{ color: ink(fallback) }}>${text}</span>`;
+  return html`<span class=${'pseudo ' + cls}>${Array.from(text).map((ch, i) => html`<span style=${{ color: ink(colors[i] || fallback) }}>${ch}</span>`)}</span>`;
 }
 
 export function Avatar({ p, size = 40, ring = true }) {
@@ -78,7 +78,9 @@ const ICONS = {
   bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
   file: 'M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9zM14 3v6h6',
   check: 'M5 12l5 5 9-11',
-  download: 'M12 4v11M7 10l5 5 5-5M5 20h14'
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z'
 };
 export function Icon({ name, size = 20, color = 'currentColor', width = 2 }) {
   return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${color} stroke-width=${width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]}/></svg>`;
