@@ -87,13 +87,28 @@ export const PSEUDO_PALETTE = [
 export const DECOS = ['★', '☆', '✿', '♥', '♪', '~', '•', '¤', 'ღ', '✧'];
 
 export const BGS = [
-  { id: 'blanc', name: 'Blanc', css: '#ffffff' },
-  { id: 'emeraude', name: 'Émeraude', css: 'linear-gradient(180deg, #ffffff, #d1fae5)' },
-  { id: 'ciel', name: 'Ciel', css: 'linear-gradient(180deg, #eff6ff, #bfdbfe)' },
-  { id: 'aurore', name: 'Aurore', css: 'radial-gradient(circle at 90% 10%, #fbcfe8, #ffffff 55%), #ffffff' },
-  { id: 'bulles', name: 'Bulles', css: 'radial-gradient(circle at 20% 30%, #a7f3d0 0 12%, transparent 13%), radial-gradient(circle at 75% 65%, #bfdbfe 0 16%, transparent 17%), radial-gradient(circle at 55% 15%, #fde68a 0 7%, transparent 8%), #f8fbff' },
-  { id: 'soleil', name: 'Coucher de soleil', css: 'linear-gradient(180deg, #fff7ed, #fed7aa 70%, #fecaca)' }
+  { id: 'blanc', name: 'Uni', css: '#ffffff', dark: '#0f1922' },
+  { id: 'emeraude', name: 'Émeraude', css: 'linear-gradient(180deg, #ffffff, #d1fae5)', dark: 'linear-gradient(180deg, #0f1922, #0a3a2d)' },
+  { id: 'ciel', name: 'Ciel', css: 'linear-gradient(180deg, #eff6ff, #bfdbfe)', dark: 'linear-gradient(180deg, #0f1922, #12305a)' },
+  { id: 'aurore', name: 'Aurore', css: 'radial-gradient(circle at 90% 10%, #fbcfe8, #ffffff 55%), #ffffff', dark: 'radial-gradient(circle at 90% 10%, #4a1d3a, #0f1922 55%), #0f1922' },
+  { id: 'bulles', name: 'Bulles', css: 'radial-gradient(circle at 20% 30%, #a7f3d0 0 12%, transparent 13%), radial-gradient(circle at 75% 65%, #bfdbfe 0 16%, transparent 17%), radial-gradient(circle at 55% 15%, #fde68a 0 7%, transparent 8%), #f8fbff',
+    dark: 'radial-gradient(circle at 20% 30%, #0d4a3a 0 12%, transparent 13%), radial-gradient(circle at 75% 65%, #17345e 0 16%, transparent 17%), radial-gradient(circle at 55% 15%, #4a3d12 0 7%, transparent 8%), #0f1922' },
+  { id: 'soleil', name: 'Coucher de soleil', css: 'linear-gradient(180deg, #fff7ed, #fed7aa 70%, #fecaca)', dark: 'linear-gradient(180deg, #0f1922, #3b2414 70%, #4a1c1c)' }
 ];
+
+// Thème : clair ou sombre (réglage de chaque utilisateur)
+export const isDark = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+// En thème sombre, le « noir » devient clair pour rester lisible
+export function ink(c) {
+  if (!isDark()) return c;
+  const v = (c || '').toLowerCase();
+  if (!v || v === '#13283a' || v === '#000000' || v === '#000') return '#e6eef5';
+  if (v === '#1d6fd6') return '#6cb2ff';
+  if (v === '#c0267a') return '#f472b6';
+  if (v === '#7c3aed') return '#a78bfa';
+  if (v === '#1d4ed8') return '#7aa7ff';
+  return c;
+}
 
 export const STATUSES = {
   online: { label: 'En ligne', color: '#10b981' },
