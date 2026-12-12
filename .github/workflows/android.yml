@@ -24,7 +24,7 @@ jobs:
           node-version: 24
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -45,14 +45,19 @@ jobs:
       - name: Icônes et écran de démarrage
         run: npx --yes @capacitor/assets@4 generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#03203a' --splashBackgroundColorDark '#03203a'
 
-      - name: Autorisations (caméra, micro, vibration)
+      - name: Fichier Firebase (notifications)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          M=android/app/src/main/AndroidManifest.xml
-          for P in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS VIBRATE; do
-            grep -q "android.permission.$P\"" $M || sed -i "s#</manifest>#    <uses-permission android:name=\"android.permission.$P\" />\n</manifest>#" $M
-          done
-          grep -q 'android.hardware.camera"' $M || sed -i 's#</manifest>#    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' $M
-          cat $M
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json ajouté"
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON absent : l'APK n'aura pas les notifications."
+          fi
+
+      - name: Notifications, popup Wizz, autorisations
+        run: python3 scripts/patch_android.py
 
       - name: Synchroniser
         run: npx cap sync android
