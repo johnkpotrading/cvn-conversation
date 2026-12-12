@@ -38,6 +38,13 @@ services = '''
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- « Ce que j'écoute » : lire la musique en cours (accès accordé par l'utilisateur) -->
+        <service android:name=".CvnMediaListener" android:label="CVN Conversation : ce que j'écoute"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="cvn_messages" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_cvn" />
 '''

@@ -4,13 +4,14 @@ import { AuthScreen } from './ui/auth.js';
 import { ContactsPanel } from './ui/contacts.js';
 import { ChatPanel } from './ui/chat.js';
 import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog, OverlayDialog } from './ui/dialogs.js';
-import { CallView } from './ui/callview.js';
+import { CallView, CallMini } from './ui/callview.js';
 import { CallManager } from './call.js';
 import { play, vibrateWizz, notify, askNotify, canNotify, unlockAudio } from './effects.js';
 import { isOnline } from './data.js';
+import { App as CapApp } from '@capacitor/app';
 import { isNative, Cvn, pushConfigured, pushStatus, enablePush, disablePush, syncNativePrefs, canDrawOverlays } from './push.js';
 
-const DEFAULT_SETTINGS = { theme: 'auto', push: true, wizzPopup: true, pushMessages: true, vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
+const DEFAULT_SETTINGS = { theme: 'auto', nowPlaying: false, callMode: 'msn', push: true, wizzPopup: true, pushMessages: true, vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
 const loadSettings = () => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('cvn_settings') || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; } };
 
 export function App({ api, cfg }) {
@@ -22,11 +23,12 @@ export function App({ api, cfg }) {
   const [unread, setUnread] = useState({});
   const [typing, setTyping] = useState({});
   const [settings, setSettingsState] = useState(loadSettings);
-  const [modal, setModal] = useState(null);
+  const [modal, setModalRaw] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [shake, setShake] = useState(0);
   const [wink, setWink] = useState(null);
   const [call, setCall] = useState(null);
+  const [callExpand, setCallFull] = useState(null); // null = selon le réglage
   const [, setTick] = useState(0);
   const [netOk, setNetOk] = useState(true);
   const [authErr, setAuthErr] = useState('');
@@ -51,11 +53,25 @@ export function App({ api, cfg }) {
   const toggleTheme = () => setSettings({ ...settings, theme: dark ? 'clair' : 'sombre' });
 
   const R = useRef({});
-  R.current = { me, contacts, active, settings, msgs };
+  R.current = { me, contacts, active, settings, msgs, modal, call };
+  // ---------- Navigation (bouton retour Android, retour du navigateur) ----------
+  const ignorePop = useRef(0);
+  const singlePane = () => window.matchMedia('(max-width: 599px)').matches;
+  const setModal = (m) => {
+    if (!isNative) {
+      if (m && !R.current.modal) history.pushState({ cvn: 'modal' }, '');
+      if (!m && R.current.modal && history.state?.cvn === 'modal') { ignorePop.current++; history.back(); }
+    }
+    setModalRaw(m);
+  };
+  const closeChatUI = () => {
+    document.body.dataset.view = 'list'; setActive(null);
+    try { localStorage.removeItem('cvn_last_chat'); } catch (e) {}
+  };
   const loaded = useRef(new Set());
   const lastTyping = useRef(0);
   const mgr = useRef(null);
-  if (!mgr.current) mgr.current = new CallManager(api, cfg.iceServers, (s) => setCall(s));
+  if (!mgr.current) mgr.current = new CallManager(api, cfg.iceServers, (s) => { setCall(s); if (s.state === 'outgoing' || s.state === 'incoming') setCallFull(null); });
 
   const setSettings = (s) => { setSettingsState(s); try { localStorage.setItem('cvn_settings', JSON.stringify(s)); } catch (e) {} };
   const toast = useCallback((text, kind = 'info', onClick) => {
@@ -171,6 +187,34 @@ export function App({ api, cfg }) {
 
   useEffect(() => { syncNativePrefs(settings); }, [settings.wizzPopup, settings.vibrate, settings.pushMessages]);
 
+  // ---------- « Ce que j'écoute » automatique (Android) ----------
+  const [musicAccess, setMusicAccess] = useState(true);
+  useEffect(() => {
+    if (phase !== 'app' || !isNative || !settings.nowPlaying) return;
+    let stop = false; let last = null;
+    const tick = async () => {
+      if (stop || document.hidden) return;
+      try {
+        const r = await Cvn.getNowPlaying();
+        setMusicAccess(!!r.access);
+        if (!r.access) return;
+        const text = r.playing ? (r.artist ? r.artist + ' – ' + r.title : r.title).slice(0, 160) : '';
+        if (text !== last && text !== (R.current.me?.music || '')) { await api.updateProfile({ music: text }); setMe((m) => ({ ...m, music: text })); }
+        last = text;
+      } catch (e) {}
+    };
+    tick();
+    const t = setInterval(tick, 20000);
+    const vis = () => { if (!document.hidden) tick(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, [phase, settings.nowPlaying]);
+  const toggleNowPlaying = async (on) => {
+    setSettings({ ...R.current.settings, nowPlaying: on });
+    if (!on) { try { await api.updateProfile({ music: '' }); setMe((m) => ({ ...m, music: '' })); } catch (e) {} return; }
+    try { const r = await Cvn.musicAccess(); setMusicAccess(!!r.value); if (!r.value) Cvn.openMusicAccessSettings(); } catch (e) {}
+  };
+
   useEffect(() => {
     if (phase !== 'app' || !me) return;
     (async () => {
@@ -182,7 +226,15 @@ export function App({ api, cfg }) {
     // Conversation demandée par une notification ou la popup Wizz
     const openFromNotif = (id) => { if (id && R.current.contacts.some((c) => c.id === id)) openChat(id); else if (id) setTimeout(() => openChat(id), 1500); };
     const params = new URLSearchParams(location.search);
-    if (params.get('chat')) { openFromNotif(params.get('chat')); history.replaceState(null, '', location.pathname); }
+    let fromNotif = false;
+    if (params.get('chat')) { fromNotif = true; openFromNotif(params.get('chat')); history.replaceState(null, '', location.pathname); }
+    // Reprend la conversation ouverte avant la fermeture (moins de 6 h)
+    if (!fromNotif) {
+      try {
+        const last = JSON.parse(localStorage.getItem('cvn_last_chat') || 'null');
+        if (last && Date.now() - last.t < 6 * 3600 * 1000 && R.current.contacts.some((c) => c.id === last.id && c.state === 'accepted')) openChat(last.id);
+      } catch (e) {}
+    }
     const onSw = (e) => { if (e.data?.type === 'open-chat') openFromNotif(e.data.chat); };
     navigator.serviceWorker?.addEventListener('message', onSw);
     let sub = null;
@@ -190,13 +242,15 @@ export function App({ api, cfg }) {
       Cvn.getLaunchChat().then((r) => openFromNotif(r?.chat)).catch(() => {});
       Cvn.addListener('openChat', (r) => openFromNotif(r?.chat)).then((h) => { sub = h; }).catch(() => {});
     }
-    const vis = () => { if (!document.hidden && isNative) { Cvn.clearNotifications().catch(() => {}); canDrawOverlays().then(setOverlayOk); } };
+    const vis = () => { if (!document.hidden && isNative) { Cvn.clearNotifications().catch(() => {}); canDrawOverlays().then(setOverlayOk); Cvn.musicAccess().then((r) => setMusicAccess(!!r.value)).catch(() => {}); } };
     document.addEventListener('visibilitychange', vis); vis();
     return () => { navigator.serviceWorker?.removeEventListener('message', onSw); sub?.remove?.(); document.removeEventListener('visibilitychange', vis); };
   }, [phase, me?.id]);
 
   // ---------- Actions ----------
   async function openChat(id) {
+    if (!isNative && history.state?.cvn !== 'chat') history.pushState({ cvn: 'chat' }, '');
+    try { localStorage.setItem('cvn_last_chat', JSON.stringify({ id, t: Date.now() })); } catch (e) {}
     setActive(id);
     setUnread((u) => ({ ...u, [id]: 0 }));
     document.body.dataset.view = 'chat';
@@ -211,7 +265,28 @@ export function App({ api, cfg }) {
       } catch (e) { loaded.current.delete(id); toast(e.message, 'err'); }
     }
   }
-  const back = () => { document.body.dataset.view = 'list'; setActive(null); };
+  const back = () => {
+    closeChatUI();
+    if (!isNative && history.state?.cvn === 'chat') { ignorePop.current++; history.back(); }
+  };
+  useEffect(() => {
+    const onPop = () => {
+      if (ignorePop.current > 0) { ignorePop.current--; return; }
+      if (R.current.modal) setModalRaw(null);
+      else if (R.current.active) closeChatUI();
+    };
+    window.addEventListener('popstate', onPop);
+    let h = null;
+    if (isNative) {
+      CapApp.addListener('backButton', () => {
+        if (R.current.modal) setModalRaw(null);
+        else if (R.current.call && R.current.call.state !== 'idle' && R.current.call.state !== 'ended' && R.current.settings.callMode === 'full') setCallFull(false);
+        else if (R.current.active && singlePane()) closeChatUI();
+        else CapApp.minimizeApp().catch(() => {});
+      }).then((x) => { h = x; }).catch(() => {});
+    }
+    return () => { window.removeEventListener('popstate', onPop); h?.remove?.(); };
+  }, []);
 
   const pushMine = (m) => setMsgs((all) => { const l = all[m.recipient] || []; return l.some((x) => x.id === m.id) ? all : { ...all, [m.recipient]: [...l, m] }; });
   const sendKind = async (kind, body, meta) => {
@@ -254,6 +329,8 @@ export function App({ api, cfg }) {
 
   const c = contacts.find((x) => x.id === active && x.state === 'accepted');
   const peer = call?.peer ? contacts.find((x) => x.id === call.peer) || { pseudo: 'Ami' } : null;
+  const callIsFull = callExpand ?? (settings.callMode === 'full');
+  const dockCall = call && !callIsFull && call.peer === c?.id && call.state !== 'idle' && call.state !== 'incoming' ? call : null;
 
   return html`<div class="desk">
     ${api.mode === 'demo' ? html`<div class="demo-bar">Mode démo : rien n'est envoyé sur Internet. Ajoute ta base Supabase dans config.js pour la vraie messagerie.</div>` : null}
@@ -267,7 +344,7 @@ export function App({ api, cfg }) {
         onAdd=${() => setModal({ t: 'add' })} onProfile=${() => setModal({ t: 'profile' })} onSettings=${() => setModal({ t: 'settings' })} onLogout=${logout}
         dark=${dark} onToggleTheme=${toggleTheme} />
       ${c ? html`<${ChatPanel} key=${c.id} api=${api} me=${me} c=${c} messages=${msgs[c.id] || []} typing=${typing[c.id] && Date.now() - typing[c.id] < 6000}
-          settings=${settings} shake=${shake} wink=${wink}
+          settings=${settings} shake=${shake} wink=${wink} dockCall=${dockCall} mgr=${mgr.current} onToggleCallFull=${() => setCallFull(true)}
           onSend=${onSend} onWizz=${onWizz} onWink=${onWink} onGif=${onGif} onFile=${onFile} onTyping=${onTyping} onCall=${onCall}
           onBack=${back} onClose=${back}
           onReport=${() => setModal({ t: 'report', c })}
@@ -277,7 +354,7 @@ export function App({ api, cfg }) {
     </div>
 
     ${modal?.t === 'add' ? html`<${AddContact} api=${api} toast=${toast} onClose=${() => { setModal(null); refreshContacts(); }} />` : null}
-    ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
+    ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} nowPlaying=${isNative && settings.nowPlaying} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
     ${modal?.t === 'overlay' ? html`<${OverlayDialog} onClose=${() => setModal(null)} onAllow=${() => { Cvn.openOverlaySettings().catch(() => {}); setModal(null); }}
         onSimple=${() => { setSettings({ ...settings, wizzPopup: false }); setModal(null); }} />` : null}
     ${modal?.t === 'settings' ? html`<${SettingsDialog} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}
@@ -285,6 +362,7 @@ export function App({ api, cfg }) {
         onPushOn=${() => { setSettings({ ...settings, push: true }); turnOnPush(false); }} onPushOff=${() => { setSettings({ ...settings, push: false }); turnOffPush(); }}
         onOverlay=${() => Cvn.openOverlaySettings().catch(() => {})} onNotifSettings=${() => Cvn.openNotificationSettings().catch(() => {})}
         onTestWizz=${() => Cvn.testWizz({ name: me.pseudo }).catch((e) => toast(e.message, 'err'))}
+        musicAccess=${musicAccess} onNowPlaying=${toggleNowPlaying} onMusicAccess=${() => Cvn.openMusicAccessSettings().catch(() => {})}
         canNotify=${canNotify()} onAskNotify=${async () => toast((await askNotify()) ? 'Notifications activées.' : 'Notifications refusées par le navigateur.')}
         onMeChanged=${refreshMe} onUnblock=${async (id) => { await api.unblockContact(id); refreshContacts(); }} onLogout=${logout} onClose=${() => setModal(null)} />` : null}
     ${modal?.t === 'report' ? html`<${ReportDialog} c=${modal.c} onClose=${() => setModal(null)} onSend=${async (reason, block) => {
@@ -292,7 +370,8 @@ export function App({ api, cfg }) {
         setModal(null); }} />` : null}
     ${modal?.t === 'confirm' ? html`<${ConfirmDialog} title=${modal.title} text=${modal.text} okLabel=${modal.ok} danger=${modal.danger} onOk=${() => modal.fn().catch((e) => toast(e.message, 'err'))} onClose=${() => setModal(null)} />` : null}
 
-    <${CallView} call=${call} peer=${peer} mgr=${mgr.current} />
+    <${CallView} call=${call} peer=${peer} mgr=${mgr.current} full=${callIsFull} onToggleFull=${() => setCallFull(!callIsFull)} />
+    ${call && !callIsFull && call.state !== 'idle' && call.state !== 'incoming' && active !== call.peer ? html`<${CallMini} call=${call} peer=${peer} mgr=${mgr.current} onOpen=${() => openChat(call.peer)} />` : null}
 
     <div class="toasts" aria-live="polite">${toasts.map((t) => html`<button class=${'toast ' + t.kind} key=${t.id} onClick=${() => { t.onClick?.(); setToasts((all) => all.filter((x) => x.id !== t.id)); }}>
       ${t.kind === 'online' ? html`<${Logo} size=${30} />` : null}<span>${t.text}</span></button>`)}</div>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Émoticône « mal aux oreilles » affichée dans la popup Wizz -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="120" android:viewportHeight="120">
+    <path android:pathData="M28,20 l7,9 M60,10 v11 M92,20 l-7,9" android:strokeColor="#FFF43F5E" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M20,64 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0 z" android:strokeColor="#FFB45309" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#FFFCD34D"/>
+    <path android:pathData="M36,50 L50,57 L36,64" android:strokeColor="#FF78350F" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M84,50 L70,57 L84,64" android:strokeColor="#FF78350F" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M44,84 Q60,70 76,84 Q60,98 44,84 z" android:strokeColor="#FF78350F" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#FF78350F"/>
+    <path android:pathData="M50,83 Q60,79 70,83" android:strokeColor="#FFFDE68A" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M4,64 a13,18 0 1,0 26,0 a13,18 0 1,0 -26,0 z" android:strokeColor="#FFB45309" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#FFFCD34D"/>
+    <path android:pathData="M10,56 h11 M9,64 h12 M10,72 h11" android:strokeColor="#FFB45309" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M90,64 a13,18 0 1,0 26,0 a13,18 0 1,0 -26,0 z" android:strokeColor="#FFB45309" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#FFFCD34D"/>
+    <path android:pathData="M99,56 h11 M98,64 h12 M99,72 h11" android:strokeColor="#FFB45309" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M94,32 q7,9 0,14 q-7,-5 0,-14 z" android:strokeColor="#FF2563EB" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#FF60A5FA"/>
+</vector>

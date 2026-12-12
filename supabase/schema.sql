@@ -7,10 +7,11 @@
 -- ---------- Profils ----------
 create table if not exists public.profiles (
   id            uuid primary key references auth.users(id) on delete cascade,
-  pseudo        text not null check (char_length(pseudo) between 1 and 30),
+  pseudo        text not null check (char_length(pseudo) between 1 and 100),
+  pseudo_fx     jsonb not null default '[]'::jsonb,
   pseudo_colors jsonb not null default '[]'::jsonb,
   psm           text not null default '' check (char_length(psm) <= 60),
-  music         text not null default '' check (char_length(music) <= 80),
+  music         text not null default '' check (char_length(music) <= 160),
   status        text not null default 'online' check (status in ('online','busy','away','invisible')),
   avatar_url    text,
   accept_wizz   boolean not null default true,
@@ -23,7 +24,7 @@ create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into public.profiles (id, pseudo)
-  values (new.id, left(coalesce(nullif(trim(new.raw_user_meta_data->>'pseudo'), ''), split_part(new.email, '@', 1)), 30))
+  values (new.id, left(coalesce(nullif(trim(new.raw_user_meta_data->>'pseudo'), ''), split_part(new.email, '@', 1)), 100))
   on conflict (id) do nothing;
   return new;
 end $$;
@@ -246,8 +247,12 @@ end $$;
 
 -- ---------- Photos de profil ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('avatars', 'avatars', true, 2097152, array['image/png','image/jpeg','image/webp','image/gif'])
+values ('avatars', 'avatars', true, 5242880, array['image/png','image/jpeg','image/webp','image/gif'])
 on conflict (id) do nothing;
+
+drop policy if exists "photo : lecture" on storage.objects;
+create policy "photo : lecture" on storage.objects for select to authenticated
+  using (bucket_id = 'avatars');
 
 drop policy if exists "photo : j'envoie la mienne" on storage.objects;
 create policy "photo : j'envoie la mienne" on storage.objects for insert to authenticated

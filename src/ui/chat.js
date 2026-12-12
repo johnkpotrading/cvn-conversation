@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'preact/hooks';
-import { html, Avatar, Pseudo, Dot, Icon, Smiley, BoltIcon, Win } from './common.js';
+import { html, Avatar, Pseudo, Dot, Icon, Smiley, BoltIcon, Win, EarsSmiley } from './common.js';
+import { CallDock } from './callview.js';
 import { SMILEYS, WINKS, GIFS, FONTS, COLORS, BGS, parseSmileys, statusLabel, fmtSize, fmtTime, isDark, ink } from '../data.js';
 
 const DEFAULT_STYLE = { font: 0, color: '#13283a', bold: false, italic: false };
@@ -28,7 +29,7 @@ function Body({ m }) {
   return html`<div class="body" style=${styleOf(m.meta?.style)}>${parseSmileys(m.body).map((p) => (p.s ? html`<${Smiley} s=${p.s} />` : p.t))}</div>`;
 }
 
-export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink, onSend, onWizz, onWink, onGif, onFile, onTyping, onCall, onBack, onBlock, onRemove, onReport, onClose }) {
+export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink, dockCall, mgr, onToggleCallFull, onSend, onWizz, onWink, onGif, onFile, onTyping, onCall, onBack, onBlock, onRemove, onReport, onClose }) {
   const [draft, setDraft] = useState('');
   const [menu, setMenu] = useState(null);
   const [tab, setTab] = useState('emo');
@@ -81,7 +82,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
     const who = mine ? me : c;
     const head = !(prev && prev.sender === m.sender && prev.kind !== 'wizz' && prev.kind !== 'wink' && m.kind === prev.kind && Date.parse(m.created_at) - Date.parse(prev.created_at) < 300000);
     prev = m;
-    if (m.kind === 'wizz') return html`<div class="sys" key=${m.id}><${BoltIcon} size=${14} />${mine ? 'Vous avez envoyé un Wizz !' : html`<${Pseudo} p=${c} /> vous a envoyé un Wizz !`}<time>${fmtTime(m.created_at)}</time></div>`;
+    if (m.kind === 'wizz') return html`<div class="sys wizz" key=${m.id}><${EarsSmiley} size=${22} />${mine ? 'Vous avez envoyé un Wizz !' : html`<${Pseudo} p=${c} /> vous a envoyé un Wizz !`}<time>${fmtTime(m.created_at)}</time></div>`;
     if (m.kind === 'wink') {
       const w = WINKS.find((x) => x.id === m.body) || WINKS[0];
       return html`<div class="sys" key=${m.id}><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d=${w.d} fill=${w.color}/></svg>${mine ? `Vous avez envoyé le clin d'œil « ${w.name} »` : html`<${Pseudo} p=${c} /> vous envoie le clin d'œil « ${w.name} »`}<time>${fmtTime(m.created_at)}</time></div>`;
@@ -105,7 +106,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
         <${Pseudo} p=${c} cls="big" />
         <span class="psm">${typing ? html`<i>est en train d'écrire…</i>` : statusLabel(c) + (c.music ? ' · ♪ ' + c.music : c.psm ? ' · ' + c.psm : '')}</span>
       </div>
-      <button class="tool" onClick=${() => onCall(true)} title="Appel vidéo"><${Icon} name="video" size=${22} /><span>Webcam</span></button>
+      <button class="tool" onClick=${() => onCall(true)} title="Appel webcam"><${Icon} name="video" size=${22} /><span>Webcam</span></button>
       <button class="tool" onClick=${() => onCall(false)} title="Appel audio"><${Icon} name="phone" size=${22} /><span>Appel</span></button>
       <div class="me-menu">
         <button class="icon-btn" aria-label="Plus d'options" aria-expanded=${more} onClick=${() => setMore(!more)}><${Icon} name="more" size=${22} width=${3} /></button>
@@ -117,6 +118,8 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
       </div>
     </div>
     <div class="chat-main">
+      ${dockCall ? html`<${CallDock} call=${dockCall} me=${me} peer=${c} mgr=${mgr} onToggleFull=${onToggleCallFull} />` : null}
+
       <div class="chat-col">
         <div class="history" ref=${scroller} style=${{ background: bgCss }} aria-live="polite">
           ${messages.length ? items : html`<div class="hello">Dis bonjour à <${Pseudo} p=${c} /> ! Envoie un message, un smiley… ou un Wizz.</div>`}
@@ -180,7 +183,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
           </div>` : null}
         </div>
       </div>
-      <aside class="side-avs">
+      <aside class=${'side-avs' + (dockCall ? ' in-call' : '')}>
         <div class="frame pink"><${Avatar} p=${c} size=${132} ring=${false} /></div>
         <div class="frame"><${Avatar} p=${me} size=${132} ring=${false} /></div>
       </aside>

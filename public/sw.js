@@ -1,5 +1,5 @@
 // Service worker : rend CVN installable et ouvrable hors connexion
-const CACHE = 'cvn-v2';
+const CACHE = 'cvn-v3';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/favicon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

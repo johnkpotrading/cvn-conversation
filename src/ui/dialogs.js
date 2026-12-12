@@ -1,6 +1,8 @@
 import { useState, useRef } from 'preact/hooks';
 import { html, Modal, Avatar, Pseudo, Switch, Icon, Dot } from './common.js';
-import { PSEUDO_PALETTE, DECOS, STATUSES } from '../data.js';
+import { STATUSES } from '../data.js';
+import { graphemes } from '../pseudo-tools.js';
+import { PseudoEditor } from './pseudo-editor.js';
 
 // ---------- Ajouter un contact ----------
 export function AddContact({ api, onClose, toast }) {
@@ -38,40 +40,37 @@ export function AddContact({ api, onClose, toast }) {
 }
 
 // ---------- Mon profil ----------
-export function ProfileDialog({ api, me, onClose, onSaved, toast }) {
-  const [chars, setChars] = useState(Array.from(me.pseudo));
-  const [colors, setColors] = useState(() => Array.from(me.pseudo).map((_, i) => me.pseudo_colors?.[i] || '#1d6fd6'));
-  const [sel, setSel] = useState(0);
+export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) {
+  const [pv, setPv] = useState(() => {
+    const g = graphemes(me.pseudo);
+    return { text: me.pseudo, colors: g.map((_, i) => me.pseudo_colors?.[i] || '#1d6fd6'), fx: g.map((_, i) => me.pseudo_fx?.[i] || '') };
+  });
   const [psm, setPsm] = useState(me.psm || '');
   const [music, setMusic] = useState(me.music || '');
   const [status, setStatus] = useState(me.status);
   const [avatar, setAvatar] = useState(me.avatar_url);
   const [busy, setBusy] = useState(false);
   const fileIn = useRef();
-
-  const setText = (t) => {
-    const cs = Array.from(t).slice(0, 30);
-    setColors((old) => cs.map((_, i) => old[i] || '#1d6fd6'));
-    setChars(cs); setSel((s) => Math.max(0, Math.min(s, cs.length - 1)));
-  };
-  const paint = (hex) => { const n = [...colors]; n[sel] = hex; setColors(n); setSel(Math.min(sel + 1, chars.length - 1)); };
-  const rainbow = () => { const r = ['#dc2626', '#ea580c', '#f59e0b', '#65a30d', '#10b981', '#0891b2', '#1d6fd6', '#7c3aed', '#db2777']; let k = 0; setColors(chars.map((ch) => (ch === ' ' ? '#13283a' : r[k++ % r.length]))); };
-  const pseudo = chars.join('');
-  const preview = { pseudo, pseudo_colors: colors };
+  const preview = { pseudo: pv.text, pseudo_colors: pv.colors, pseudo_fx: pv.fx };
 
   const upload = async (e) => {
     const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
     if (!/^image\//.test(f.type)) return toast('Choisis une image.', 'err');
-    if (f.size > 2 * 1024 * 1024) return toast('Image trop lourde (2 Mo maximum).', 'err');
     setBusy(true);
     try { setAvatar(await api.uploadAvatar(f)); toast('Photo mise à jour !'); onSaved(); } catch (e2) { toast(e2.message, 'err'); }
     setBusy(false);
   };
   const save = async () => {
-    if (!pseudo.trim()) return toast('Ton pseudo ne peut pas être vide.', 'err');
+    if (!pv.text.trim()) return toast('Ton pseudo ne peut pas être vide.', 'err');
     setBusy(true);
     try {
-      await api.updateProfile({ pseudo, pseudo_colors: colors, psm: psm.slice(0, 60), music: music.slice(0, 80), status });
+      const n = graphemes(pv.text).length;
+      const patch = { pseudo: pv.text, pseudo_colors: pv.colors.slice(0, n), psm: psm.slice(0, 60), status };
+      if (!nowPlaying) patch.music = music.slice(0, 160);
+      const fx = pv.fx.slice(0, n);
+      if (fx.some(Boolean)) patch.pseudo_fx = fx;
+      else if ((me.pseudo_fx || []).some(Boolean)) patch.pseudo_fx = [];
+      await api.updateProfile(patch);
       onSaved(); onClose(); toast('Profil enregistré.');
     } catch (e) { toast(e.message, 'err'); }
     setBusy(false);
@@ -81,7 +80,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast }) {
     <div class="profile-dlg">
       <div class="pcol">
         <div class="frame big"><${Avatar} p=${{ ...preview, avatar_url: avatar }} size=${168} ring=${false} /></div>
-        <button class="btn" onClick=${() => fileIn.current?.click()} disabled=${busy}>Changer ma photo…</button>
+        <button class="btn" onClick=${() => fileIn.current?.click()} disabled=${busy}>${busy ? 'Envoi…' : 'Changer ma photo…'}</button>
         <input ref=${fileIn} type="file" accept="image/*" hidden onChange=${upload} />
         <div class="pop-title">Mon statut</div>
         ${Object.entries(STATUSES).map(([k, v]) => html`<button class=${'status-btn' + (status === k ? ' sel' : '')} onClick=${() => setStatus(k)}><${Dot} color=${v.color} />${v.label}</button>`)}
@@ -89,14 +88,10 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast }) {
       <div class="pmain">
         <div class="pop-title">Aperçu chez tes amis</div>
         <div class="preview-card"><${Dot} color=${STATUSES[status].color} /><div><${Pseudo} p=${preview} cls="big" /><div class="psm">${music ? '♪ ' + music : psm}</div></div></div>
-        <label class="field"><span>Mon pseudo</span><input value=${pseudo} maxlength="30" onInput=${(e) => setText(e.target.value)} /></label>
-        <div class="deco-row"><span class="small">Ajouter :</span>${DECOS.map((d) => html`<button class="cell sq" onClick=${() => setText(d + ' ' + pseudo.trim() + ' ' + d)}>${d}</button>`)}</div>
-        <div class="pop-title row-between"><span>Couleurs : clique une lettre, puis une couleur</span>
-          <span><button class="chip rainbow" onClick=${rainbow}>Arc-en-ciel</button> <button class="chip" onClick=${() => setColors(chars.map(() => colors[sel] || '#1d6fd6'))}>Une seule couleur</button></span></div>
-        <div class="letters">${chars.map((ch, i) => html`<button class=${'letter' + (i === sel ? ' sel' : '')} style=${{ color: colors[i] }} onClick=${() => setSel(i)} aria-label=${'Lettre ' + ch}>${ch === ' ' ? '␣' : ch}</button>`)}</div>
-        <div class="swatches">${PSEUDO_PALETTE.map((x) => html`<button class="sw" style=${{ background: x.hex }} aria-label=${x.label} onClick=${() => paint(x.hex)}></button>`)}</div>
+        <${PseudoEditor} value=${pv} onChange=${setPv} />
         <label class="field"><span>Message perso <small>(${psm.length}/60)</small></span><input value=${psm} maxlength="60" onInput=${(e) => setPsm(e.target.value)} placeholder="Halo CE ce soir, qui est chaud ?" /></label>
-        <label class="field"><span>Ce que j'écoute <small>(remplace le message perso si rempli)</small></span><input value=${music} maxlength="80" onInput=${(e) => setMusic(e.target.value)} placeholder="Linkin Park – Numb" /></label>
+        ${nowPlaying ? html`<p class="small">♪ « Ce que j'écoute » est rempli automatiquement avec la musique de ton téléphone (Réglages → Général).</p>`
+          : html`<label class="field"><span>Ce que j'écoute <small>(affiché à la place du message perso si rempli)</small></span><input value=${music} maxlength="160" onInput=${(e) => setMusic(e.target.value)} placeholder="Linkin Park – Numb" /></label>`}
         <div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button><button class="btn-green" onClick=${save} disabled=${busy}>Enregistrer</button></div>
       </div>
     </div>
@@ -104,7 +99,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast }) {
 }
 
 // ---------- Réglages ----------
-export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged, push = {}, pushReady, isNative, overlayOk, onPushOn, onPushOff, onOverlay, onNotifSettings, onTestWizz }) {
+export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged, push = {}, pushReady, isNative, overlayOk, onPushOn, onPushOff, onOverlay, onNotifSettings, onTestWizz, musicAccess, onNowPlaying, onMusicAccess }) {
   const [sec, setSec] = useState('gen');
   const [pw, setPw] = useState('');
   const s = settings;
@@ -155,6 +150,12 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
           ${row('Son des nouveaux messages', '', html`<select value=${s.msgSound} onChange=${(e) => set('msgSound', e.target.value)}><option value="message">Ding classique</option><option value="bulle">Bulle</option><option value="clochette">Clochette</option><option value="aucun">Aucun</option></select>`)}` : null}
         ${sec === 'gen' ? html`<h3>Général</h3>
           ${row('Thème', 'Clair, sombre, ou comme ton appareil.', html`<select value=${s.theme} onChange=${(e) => set('theme', e.target.value)} aria-label="Thème"><option value="auto">Automatique</option><option value="clair">Clair</option><option value="sombre">Sombre</option></select>`)}
+          ${isNative ? html`${row('Partager ce que j\u2019écoute', 'Comme sur MSN : tes amis voient « ♪ Artiste – Titre » quand tu écoutes de la musique sur ton téléphone (Spotify, Deezer, YouTube Music…).',
+              html`<${Switch} on=${!!s.nowPlaying} label="Partager ce que j'écoute" onChange=${onNowPlaying} />`)}
+            ${s.nowPlaying && !musicAccess ? html`<div class="msg">Android demande l'« accès aux notifications » pour lire la musique en cours. Active <b>CVN Conversation</b> dans la liste, puis reviens. <button class="btn sm" onClick=${onMusicAccess}>Ouvrir</button></div>` : null}`
+            : html`<p class="small">♪ Pour afficher ce que tu écoutes sur PC : Mon profil → « Ce que j'écoute ».</p>`}
+          ${row('Appels webcam', 'Mode MSN : deux petits carrés (ton ami en haut à droite, toi en bas à droite), la conversation reste visible. Plein écran : comme les applis d\u2019appel vidéo actuelles.',
+            html`<select value=${s.callMode || 'msn'} onChange=${(e) => set('callMode', e.target.value)} aria-label="Mode des appels webcam"><option value="msn">Mode MSN (petits carrés)</option><option value="full">Plein écran</option></select>`)}
           ${tog('enterSends', 'Entrée envoie le message', 'Maj + Entrée pour aller à la ligne.')}
           ${tog('showTyping', 'Montrer quand j’écris', 'Tes amis voient « est en train d’écrire… ».')}` : null}
         ${sec === 'priv' ? html`<h3>Confidentialité et sécurité</h3>

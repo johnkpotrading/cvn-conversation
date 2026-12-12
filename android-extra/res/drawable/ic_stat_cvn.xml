@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Petite icône blanche de la barre de notifications : deux visages -->
+<!-- Petite icône blanche de la barre de notifications : le visage d'homme et le visage de femme du logo -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M8.5,3.5a6,6 0,1 1,0 12a6,6 0,1 1,0 -12z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M16,9a5.5,5.5 0,1 1,0 11a5.5,5.5 0,1 1,0 -11z"/>
+    android:viewportWidth="120" android:viewportHeight="100">
+    <!-- Homme : tête + cheveux, yeux et sourire découpés -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M42,14a32,32 0,1 1,0 64a32,32 0,1 1,0 -64z M28,42.2a3.8,3.8 0,1 0,0 7.6a3.8,3.8 0,1 0,0 -7.6z M48,42.2a3.8,3.8 0,1 0,0 7.6a3.8,3.8 0,1 0,0 -7.6z M25,56 Q37,68 50,56 L50,59 Q37,71 25,59z"/>
+    <!-- Femme : cheveux longs + visage, devant -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M52,66 C50,40 64,30 80,30 C97,30 110,42 108,66 C107,78 110,86 115,92 C104,97 96,93 94,86 L66,86 C64,93 56,97 45,92 C50,86 53,78 52,66z M71,61.6a3.4,3.4 0,1 0,0 6.8a3.4,3.4 0,1 0,0 -6.8z M89,61.6a3.4,3.4 0,1 0,0 6.8a3.4,3.4 0,1 0,0 -6.8z M74,74 Q80,79 86,74 L86,77 Q80,82 74,77z"/>
 </vector>

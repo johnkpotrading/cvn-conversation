@@ -1,3 +1,4 @@
+import { squareJpeg } from '../image.js';
 // Mode démo : tout est stocké dans ce navigateur (aucun serveur).
 // Ouvre deux onglets pour discuter entre deux comptes, ou parle aux amis fictifs.
 const KEY = 'cvn_demo_db_v1';
@@ -111,19 +112,8 @@ export function createDemoApi() {
     },
 
     async uploadAvatar(file) {
-      const url = await new Promise((res, rej) => {
-        const img = new Image(); const r = new FileReader();
-        r.onload = () => { img.src = r.result; };
-        r.onerror = rej;
-        img.onload = () => {
-          const c = document.createElement('canvas'); c.width = c.height = 160;
-          const s = Math.min(img.width, img.height);
-          c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 160, 160);
-          res(c.toDataURL('image/jpeg', 0.85));
-        };
-        img.onerror = () => rej(new Error('Image illisible.'));
-        r.readAsDataURL(file);
-      });
+      const blob = await squareJpeg(file, 160, 0.85);
+      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
       await this.updateProfile({ avatar_url: url });
       return url;
     },

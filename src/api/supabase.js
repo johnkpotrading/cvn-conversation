@@ -1,7 +1,8 @@
 // Accès aux données via Supabase (vraie messagerie)
 import { createClient } from '@supabase/supabase-js';
+import { squareJpeg } from '../image.js';
 
-const PROFILE_COLS = 'id,pseudo,pseudo_colors,psm,music,status,avatar_url,accept_wizz,last_seen';
+const PROFILE_COLS = '*'; // toutes les colonnes : l'app reste compatible avec une base pas encore mise à jour
 
 export function createSupabaseApi(cfg) {
   const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
@@ -64,10 +65,12 @@ export function createSupabaseApi(cfg) {
     },
 
     async uploadAvatar(file) {
-      const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
-      const path = `${uid}/avatar-${Date.now()}.${ext}`;
-      const { error } = await sb.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
-      fail(error);
+      const blob = await squareJpeg(file, 512);
+      const path = `${uid}/avatar-${Date.now()}.jpg`;
+      const { error } = await sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw new Error(/row-level security|Unauthorized|403/i.test(error.message)
+        ? 'Envoi de la photo refusé par le serveur. As-tu lancé le fichier maj-2.sql dans Supabase ?'
+        : translate(error.message));
       const { data } = sb.storage.from('avatars').getPublicUrl(path);
       await this.updateProfile({ avatar_url: data.publicUrl });
       return data.publicUrl;
@@ -162,7 +165,10 @@ function translate(msg) {
   if (/Password should be at least/i.test(m)) return 'Le mot de passe doit faire au moins 6 caractères.';
   if (/wizz_too_soon/.test(m)) return 'Doucement ! Tu peux envoyer un Wizz toutes les 10 secondes.';
   if (/wizz_disabled/.test(m)) return 'Cette personne a désactivé les Wizz.';
-  if (/row-level security/i.test(m)) return 'Action impossible : vous n’êtes pas (ou plus) amis.';
+  if (/row-level security/i.test(m)) return 'Action refusée par le serveur (vous n\u2019êtes peut-être plus amis).';
+  if (/mime type|not supported/i.test(m)) return 'Ce type de fichier n\u2019est pas accepté.';
+  if (/maximum allowed size|too large|Payload too large/i.test(m)) return 'Fichier trop lourd.';
+  if (/pseudo_fx|column .* does not exist/i.test(m)) return 'Base de données pas à jour : lance le fichier maj-2.sql dans Supabase.';
   if (/rate limit/i.test(m)) return 'Trop de tentatives, réessaie dans quelques minutes.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Connexion impossible. Vérifie ta connexion Internet.';
   return m;

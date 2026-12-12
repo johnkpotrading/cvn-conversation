@@ -2,6 +2,7 @@ import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { statusColor, ink } from '../data.js';
+import { graphemes } from '../pseudo-tools.js';
 
 export const html = htm.bind(h);
 
@@ -31,16 +32,22 @@ export function Logo({ size = 40 }) {
   </svg>`;
 }
 
-// Pseudo affiché lettre par lettre avec ses couleurs
+// Pseudo affiché lettre par lettre avec ses couleurs et ses styles (gras, italique, souligné, barré)
+export function fxStyle(fx, color) {
+  const f = fx || '';
+  const deco = [f.includes('u') ? 'underline' : '', f.includes('s') ? 'line-through' : ''].filter(Boolean).join(' ');
+  return { color, fontWeight: f.includes('b') ? 800 : undefined, fontStyle: f.includes('i') ? 'italic' : undefined, textDecoration: deco || undefined };
+}
 export function Pseudo({ p, cls = '', fallback = '#13283a' }) {
   const text = p?.pseudo || '';
   const colors = Array.isArray(p?.pseudo_colors) ? p.pseudo_colors : [];
-  if (!colors.length) return html`<span class=${'pseudo ' + cls} style=${{ color: ink(fallback) }}>${text}</span>`;
-  return html`<span class=${'pseudo ' + cls}>${Array.from(text).map((ch, i) => html`<span style=${{ color: ink(colors[i] || fallback) }}>${ch}</span>`)}</span>`;
+  const fx = Array.isArray(p?.pseudo_fx) ? p.pseudo_fx : [];
+  if (!colors.length && !fx.length) return html`<span class=${'pseudo ' + cls} style=${{ color: ink(fallback) }}>${text}</span>`;
+  return html`<span class=${'pseudo ' + cls}>${graphemes(text).map((ch, i) => html`<span style=${fxStyle(fx[i], ink(colors[i] || fallback))}>${ch}</span>`)}</span>`;
 }
 
 export function Avatar({ p, size = 40, ring = true }) {
-  const initial = (Array.from((p?.pseudo || '?').replace(/[^\p{L}\p{N}]/gu, ''))[0] || '?').toUpperCase();
+  const initial = (Array.from((p?.pseudo || '?').normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, ''))[0] || '?').toUpperCase();
   return html`<span class=${'avatar' + (ring ? ' ring' : '')} style=${{ width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.42) + 'px' }}>
     ${p?.avatar_url ? html`<img src=${p.avatar_url} alt="" />` : html`<span aria-hidden="true">${initial}</span>`}
   </span>`;
@@ -58,10 +65,10 @@ export function Smiley({ s, size = 22 }) {
   </svg>`;
 }
 
-const ICONS = {
+export const ICON_PATHS = {
   user: 'M9 12a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6',
   userPlus: 'M9 12a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6',
-  video: 'M2 7a1 1 0 011-1h12a1 1 0 011 1v10a1 1 0 01-1 1H3a1 1 0 01-1-1zM16 10l6-3v10l-6-3z',
+  video: 'M12 2.5a7 7 0 110 14 7 7 0 010-14zM12 6.5a3 3 0 110 6 3 3 0 010-6zM7.5 21.5h9M12 16.5v5',
   phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2',
   clip: 'M21 12l-8.5 8.5a5 5 0 01-7-7L14 5a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 8',
   image: 'M3 6a2 2 0 012-2h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 16l5-5 4 4 3-3 6 6M16 9.5h.01',
@@ -83,14 +90,15 @@ const ICONS = {
   moon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z'
 };
 export function Icon({ name, size = 20, color = 'currentColor', width = 2 }) {
-  return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${color} stroke-width=${width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]}/></svg>`;
+  return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${color} stroke-width=${width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICON_PATHS[name]}/></svg>`;
 }
-export const BoltIcon = ({ size = 16 }) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path d=${ICONS.bolt} fill="#34d399" stroke="#047857" stroke-width="2" stroke-linejoin="round"/></svg>`;
+export const BoltIcon = ({ size = 16 }) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path d=${ICON_PATHS.bolt} fill="#34d399" stroke="#047857" stroke-width="2" stroke-linejoin="round"/></svg>`;
 
 // Fenêtre façon Vista (verre + barre de titre)
 export function Win({ title, cls = '', onClose, children, icon }) {
   return html`<section class=${'win ' + cls}>
     <header class="win-title">
+      ${onClose ? html`<button class="win-back" aria-label="Retour" onClick=${onClose}><${Icon} name="back" size=${24} /></button>` : null}
       ${icon}
       <span class="win-title-text">${title}</span>
       ${onClose ? html`<button class="win-close" aria-label="Fermer" onClick=${onClose}>✕</button>` : null}
@@ -120,4 +128,10 @@ export function VideoEl({ stream, muted, cls }) {
   const ref = useRef();
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream || null; }, [stream]);
   return html`<video ref=${ref} class=${cls} autoplay playsinline muted=${muted}></video>`;
+}
+
+// Émoticône « mal aux oreilles » du Wizz
+const EARS = [["M28,20 l7,9 M60,10 v11 M92,20 l-7,9", null, "#F43F5E", 5], ["M20,64 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0 z", "#FCD34D", "#B45309", 4], ["M36,50 L50,57 L36,64", null, "#78350F", 5], ["M84,50 L70,57 L84,64", null, "#78350F", 5], ["M44,84 Q60,70 76,84 Q60,98 44,84 z", "#78350F", "#78350F", 2], ["M50,83 Q60,79 70,83", null, "#FDE68A", 3], ["M4,64 a13,18 0 1,0 26,0 a13,18 0 1,0 -26,0 z", "#FCD34D", "#B45309", 4], ["M10,56 h11 M9,64 h12 M10,72 h11", null, "#B45309", 3], ["M90,64 a13,18 0 1,0 26,0 a13,18 0 1,0 -26,0 z", "#FCD34D", "#B45309", 4], ["M99,56 h11 M98,64 h12 M99,72 h11", null, "#B45309", 3], ["M94,32 q7,9 0,14 q-7,-5 0,-14 z", "#60A5FA", "#2563EB", 1.5]];
+export function EarsSmiley({ size = 18 }) {
+  return html`<svg width=${size} height=${size} viewBox="0 0 120 120" role="img" aria-label="Mal aux oreilles">${EARS.map(([d, f, st, w]) => html`<path d=${d} fill=${f || 'none'} stroke=${st} stroke-width=${w} stroke-linecap="round" stroke-linejoin="round"/>`)}</svg>`;
 }
