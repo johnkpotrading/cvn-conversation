@@ -44,7 +44,7 @@ services = '''
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="cvn_messages" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="cvn_messages2" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_cvn" />
 '''
 if 'CvnMessagingService' not in m:

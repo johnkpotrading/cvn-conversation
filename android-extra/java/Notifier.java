@@ -10,17 +10,20 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import java.util.Arrays;
 
 /** Crée et affiche les notifications CVN (messages, Wizz, appels). */
 final class Notifier {
-    static final String CH_MESSAGES = "cvn_messages";
-    static final String CH_WIZZ = "cvn_wizz";
-    static final String CH_WIZZ_POPUP = "cvn_wizz_popup";
-    static final String CH_WIZZ_SILENT = "cvn_wizz_silent";
-    static final String CH_CALLS = "cvn_calls";
+    // « 2 » : nouveaux canaux avec les sons CVN Rétro (Android ne permet pas de changer le son d'un canal existant)
+    static final String CH_MESSAGES = "cvn_messages2";
+    static final String CH_WIZZ = "cvn_wizz2";
+    static final String CH_WIZZ_POPUP = "cvn_wizz_popup2";
+    static final String CH_WIZZ_SILENT = "cvn_wizz_silent2";
+    static final String CH_CALLS = "cvn_calls2";
+    static final String[] OLD_CHANNELS = {"cvn_messages", "cvn_wizz", "cvn_wizz_popup", "cvn_wizz_silent", "cvn_calls"};
     static final long[] WIZZ_PATTERN = {0, 140, 70, 140, 70, 140, 70, 450};
     static final long[] CALL_PATTERN = {0, 600, 400, 600, 400, 600};
 
@@ -34,31 +37,46 @@ final class Notifier {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build();
 
+        for (String old : OLD_CHANNELS) { try { nm.deleteNotificationChannel(old); } catch (Exception ignored) {} }
+        AudioAttributes ring = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        Uri sMsg = sound(c, "cvn_message"), sWizz = sound(c, "cvn_wizz"), sCall = sound(c, "cvn_call");
+
         NotificationChannel messages = new NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH);
         messages.setDescription("Nouveaux messages de tes amis");
         messages.enableVibration(true);
+        messages.setSound(sMsg, audio);
 
         NotificationChannel wizz = new NotificationChannel(CH_WIZZ, "Wizz", NotificationManager.IMPORTANCE_HIGH);
         wizz.setDescription("Notification « WIZZ » quand la popup est désactivée");
         wizz.enableVibration(true);
         wizz.setVibrationPattern(WIZZ_PATTERN);
+        wizz.setSound(sWizz, audio);
 
         NotificationChannel wizzPopup = new NotificationChannel(CH_WIZZ_POPUP, "Wizz (avec popup)", NotificationManager.IMPORTANCE_DEFAULT);
         wizzPopup.setDescription("Vibration accompagnant la popup Wizz au milieu de l'écran");
         wizzPopup.enableVibration(true);
         wizzPopup.setVibrationPattern(WIZZ_PATTERN);
-        wizzPopup.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, audio);
+        wizzPopup.setSound(sWizz, audio);
 
         NotificationChannel wizzSilent = new NotificationChannel(CH_WIZZ_SILENT, "Wizz sans vibration", NotificationManager.IMPORTANCE_HIGH);
         wizzSilent.setDescription("Wizz quand la vibration est désactivée dans CVN");
         wizzSilent.enableVibration(false);
+        wizzSilent.setSound(sWizz, audio);
 
         NotificationChannel calls = new NotificationChannel(CH_CALLS, "Appels", NotificationManager.IMPORTANCE_HIGH);
         calls.setDescription("Appels audio et vidéo entrants");
         calls.enableVibration(true);
         calls.setVibrationPattern(CALL_PATTERN);
+        calls.setSound(sCall, ring);
 
         nm.createNotificationChannels(Arrays.asList(messages, wizz, wizzPopup, wizzSilent, calls));
+    }
+
+    static Uri sound(Context c, String name) {
+        return Uri.parse("android.resource://" + c.getPackageName() + "/raw/" + name);
     }
 
     /**
