@@ -1,11 +1,12 @@
 import { useState } from 'preact/hooks';
-import { html, Avatar, Pseudo, Dot, Icon, Logo, Win } from './common.js';
+import { html, Avatar, Pseudo, Dot, Icon, Logo, Win, GroupAvatar } from './common.js';
 import { STATUSES, isOnline, hasCustom, statusLabel } from '../data.js';
 
-export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, onCustomStatus, onRespond, onAdd, onProfile, onSettings }) {
+export function ContactsPanel({ me, contacts, groups = [], onNewGroup, active, unread, onOpen, onStatus, onCustomStatus, onRespond, onAdd, onProfile, onSettings }) {
   const [q, setQ] = useState('');
   const [openOn, setOpenOn] = useState(true);
   const [openOff, setOpenOff] = useState(true);
+  const [openGr, setOpenGr] = useState(true);
   const match = (c) => !q || c.pseudo.toLowerCase().includes(q.toLowerCase());
   const friends = contacts.filter((c) => c.state === 'accepted' && match(c));
   const online = friends.filter(isOnline).sort((a, b) => a.pseudo.localeCompare(b.pseudo));
@@ -57,6 +58,16 @@ export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, 
             <button class="btn sm" onClick=${() => onRespond(c.id, false)}>Refuser</button>
           </span>
         </li>`)}</ul>` : null}
+      <div class="group-head">
+        <button class="group" aria-expanded=${openGr} onClick=${() => setOpenGr(!openGr)}>${openGr ? '▾' : '▸'} Groupes (${groups.length})</button>
+        <button class="chip new-group" onClick=${onNewGroup} title="Créer une conversation de groupe">＋ Nouveau groupe</button>
+      </div>
+      ${openGr ? html`<ul>${groups.filter((g) => !q || g.name.toLowerCase().includes(q.toLowerCase())).map((g) => html`<li>
+        <button class=${'contact' + (active === 'g:' + g.id ? ' active' : '')} onClick=${() => onOpen('g:' + g.id)}>
+          <span class="contact-av"><${GroupAvatar} g=${g} me=${me} size=${36} /></span>
+          <span class="contact-txt"><b class="pseudo">${g.name}</b><span class="psm">${g.members.length} membres · ${g.members.filter((x) => x.id !== me.id && isOnline(x)).length} en ligne</span></span>
+          ${unread['g:' + g.id] ? html`<span class="badge" aria-label=${unread['g:' + g.id] + ' nouveaux messages'}>${unread['g:' + g.id]}</span>` : null}
+        </button></li>`)}</ul>` : null}
       <button class="group" aria-expanded=${openOn} onClick=${() => setOpenOn(!openOn)}>${openOn ? '▾' : '▸'} En ligne (${online.length})</button>
       ${openOn ? html`<ul>${online.map((c) => row(c, true))}</ul>` : null}
       <button class="group" aria-expanded=${openOff} onClick=${() => setOpenOff(!openOff)}>${openOff ? '▾' : '▸'} Hors ligne (${offline.length})</button>

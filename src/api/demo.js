@@ -49,6 +49,14 @@ export function createDemoApi() {
   const isBot = (d, id) => !!d.users.find((u) => u.id === id)?.bot;
   const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  function gsys(d, gid, text) {
+    d.gmessages = d.gmessages || [];
+    const g = (d.groups || []).find((x) => x.id === gid);
+    const m = { id: d.seq++, group_id: gid, sender: uid, kind: 'system', body: text, meta: {}, created_at: now() };
+    d.gmessages.push(m); save(d);
+    emit({ type: 'gmsg', row: m, ids: g ? g.members : [] });
+  }
+
   function insertMessage(d, m) {
     const msg = { id: d.seq++, created_at: now(), body: '', meta: {}, ...m };
     d.messages.push(msg);
@@ -187,6 +195,74 @@ export function createDemoApi() {
       return msg;
     },
 
+    // ---------- Groupes (démo) ----------
+    async listGroups() {
+      const d = db();
+      return (d.groups || []).filter((g) => g.members.includes(uid)).map((g) => ({ id: g.id, name: g.name, created_by: g.created_by, created_at: g.created_at, members: g.members.map((id) => profile(d, id)).filter(Boolean) }));
+    },
+    async createGroup(name, members) {
+      const d = db(); d.groups = d.groups || []; d.gmessages = d.gmessages || [];
+      name = (name || '').trim();
+      if (!name || name.length > 60) throw new Error('Le nom du groupe doit faire entre 1 et 60 caractères.');
+      const ok = [...new Set(members)].filter((m) => m !== uid && friends(d, uid, m)).slice(0, 19);
+      if (!ok.length) throw new Error('Choisis au moins un ami à mettre dans le groupe.');
+      const g = { id: uuid(), name, created_by: uid, created_at: now(), members: [uid, ...ok] };
+      d.groups.push(g);
+      gsys(d, g.id, profile(d, uid).pseudo + ' a créé le groupe « ' + name + ' »');
+      emit({ type: 'groups', ids: g.members });
+      return g.id;
+    },
+    async addGroupMembers(gid, members) {
+      const d = db(); const g = (d.groups || []).find((x) => x.id === gid);
+      if (!g || !g.members.includes(uid)) throw new Error('Tu ne fais plus partie de ce groupe.');
+      const added = [];
+      for (const m of members) {
+        if (g.members.length >= 20) throw new Error('Un groupe ne peut pas dépasser 20 personnes.');
+        if (friends(d, uid, m) && !g.members.includes(m)) { g.members.push(m); added.push(profile(d, m).pseudo); }
+      }
+      if (added.length) gsys(d, gid, profile(d, uid).pseudo + ' a invité ' + added.join(', '));
+      emit({ type: 'groups', ids: g.members });
+    },
+    async renameGroup(gid, name) {
+      const d = db(); const g = (d.groups || []).find((x) => x.id === gid);
+      name = (name || '').trim();
+      if (!g || !g.members.includes(uid)) throw new Error('Tu ne fais plus partie de ce groupe.');
+      if (!name || name.length > 60) throw new Error('Le nom du groupe doit faire entre 1 et 60 caractères.');
+      g.name = name; gsys(d, gid, profile(d, uid).pseudo + ' a renommé le groupe en « ' + name + ' »');
+      emit({ type: 'groups', ids: g.members });
+    },
+    async leaveGroup(gid) {
+      const d = db(); const g = (d.groups || []).find((x) => x.id === gid);
+      if (!g || !g.members.includes(uid)) return;
+      gsys(d, gid, profile(d, uid).pseudo + ' a quitté le groupe');
+      const d2 = db(); const g2 = d2.groups.find((x) => x.id === gid);
+      const ids = g2.members.slice();
+      g2.members = g2.members.filter((x) => x !== uid);
+      if (!g2.members.length) d2.groups = d2.groups.filter((x) => x.id !== gid);
+      save(d2); emit({ type: 'groups', ids });
+    },
+    async loadGroupMessages(gid, limit = 80) {
+      const d = db(); return (d.gmessages || []).filter((m) => m.group_id === gid).slice(-limit);
+    },
+    async sendGroupMessage(gid, { kind, body = '', meta = {} }) {
+      const d = db(); const g = (d.groups || []).find((x) => x.id === gid);
+      if (!g || !g.members.includes(uid)) throw new Error('Tu ne fais plus partie de ce groupe.');
+      if (kind === 'wizz') {
+        const last = (d.gmessages || []).filter((m) => m.group_id === gid && m.kind === 'wizz' && m.sender === uid).pop();
+        if (last && Date.now() - Date.parse(last.created_at) < 10000) throw new Error('Doucement ! Tu peux envoyer un Wizz toutes les 10 secondes.');
+      }
+      const m = { id: d.seq++, group_id: gid, sender: uid, kind, body, meta, created_at: now() };
+      d.gmessages = d.gmessages || []; d.gmessages.push(m); save(d);
+      emit({ type: 'gmsg', row: m, ids: g.members });
+      const bot = g.members.find((x) => x !== uid && isBot(d, x));
+      if (bot && kind === 'text' && Math.random() < 0.7) setTimeout(() => {
+        const d2 = db(); const g2 = (d2.groups || []).find((x) => x.id === gid); if (!g2 || !g2.members.includes(bot)) return;
+        const r = { id: d2.seq++, group_id: gid, sender: bot, kind: 'text', body: BOT_LINES[Math.floor(Math.random() * BOT_LINES.length)], meta: {}, created_at: now() };
+        d2.gmessages.push(r); save(d2); emit({ type: 'gmsg', row: r, ids: g2.members });
+      }, 1600 + Math.random() * 1500);
+      return m;
+    },
+
     async sendSignal(other, kind, payload = {}) {
       const d = db();
       if (!friends(d, uid, other)) return;
@@ -205,6 +281,8 @@ export function createDemoApi() {
         else if (e.type === 'signal' && e.row.recipient === uid) h.onSignal?.(e.row);
         else if (e.type === 'contacts' && e.ids.includes(uid)) h.onContactsChanged?.();
         else if (e.type === 'profile') h.onProfileChanged?.(e.row);
+        else if (e.type === 'gmsg' && e.ids.includes(uid)) h.onGroupMessage?.(e.row);
+        else if (e.type === 'groups' && e.ids.includes(uid)) h.onGroupsChanged?.();
       };
       const onStorage = (ev) => { if (ev.key === EVT && ev.newValue) { try { f(JSON.parse(ev.newValue).evt); } catch (e) {} } };
       window.addEventListener('storage', onStorage);

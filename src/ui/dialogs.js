@@ -259,3 +259,58 @@ export function OverlayDialog({ onAllow, onSimple, onClose }) {
     </div>
   <//>`;
 }
+
+// ---------- Groupes ----------
+function FriendPicker({ friends, sel, setSel }) {
+  const [q, setQ] = useState('');
+  const list = friends.filter((f) => !q || f.pseudo.toLowerCase().includes(q.toLowerCase()));
+  const toggle = (id) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+  return html`<div class="fpick">
+    <input class="fpick-q" placeholder="Rechercher un ami…" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Rechercher un ami" />
+    <ul class="fpick-list">${list.map((f) => html`<li><label class=${'fpick-row' + (sel.includes(f.id) ? ' on' : '')}>
+      <input type="checkbox" checked=${sel.includes(f.id)} onChange=${() => toggle(f.id)} />
+      <${Avatar} p=${f} size=${32} /><${Pseudo} p=${f} /></label></li>`)}
+      ${!list.length ? html`<li class="small">Aucun ami ${q ? 'trouvé' : 'à ajouter'}.</li>` : null}</ul>
+  </div>`;
+}
+
+export function CreateGroupDialog({ friends, onClose, onCreate }) {
+  const [name, setName] = useState('');
+  const [sel, setSel] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const ok = name.trim() && sel.length >= 1;
+  return html`<${Modal} title="Nouvelle conversation de groupe" onClose=${onClose}>
+    <div class="dlg">
+      <label class="field"><span>Nom du groupe</span><input value=${name} maxlength="60" placeholder="Les potes du collège 🎒" onInput=${(e) => setName(e.target.value)} /></label>
+      <div class="pop-title">Qui veux-tu inviter ? (${sel.length} sélectionné${sel.length > 1 ? 's' : ''}, 19 maximum)</div>
+      <${FriendPicker} friends=${friends} sel=${sel} setSel=${(v) => setSel(v.slice(0, 19))} />
+      <div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button>
+        <button class="btn-green" disabled=${!ok || busy} onClick=${async () => { setBusy(true); await onCreate(name.trim(), sel); setBusy(false); }}>Créer le groupe</button></div>
+    </div>
+  <//>`;
+}
+
+export function GroupInviteDialog({ group, friends, onClose, onInvite }) {
+  const [sel, setSel] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const avail = friends.filter((f) => !group.members.some((m) => m.id === f.id));
+  const room = 20 - group.members.length;
+  return html`<${Modal} title=${'Inviter dans « ' + group.name + ' »'} onClose=${onClose}>
+    <div class="dlg">
+      <p class="small">Encore ${Math.max(0, room)} place${room > 1 ? 's' : ''} (20 personnes maximum). Les personnes invitées verront aussi les anciens messages du groupe.</p>
+      <${FriendPicker} friends=${avail} sel=${sel} setSel=${(v) => setSel(v.slice(0, Math.max(0, room)))} />
+      <div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button>
+        <button class="btn-green" disabled=${!sel.length || busy} onClick=${async () => { setBusy(true); await onInvite(sel); setBusy(false); }}>Inviter</button></div>
+    </div>
+  <//>`;
+}
+
+export function GroupRenameDialog({ group, onClose, onSave }) {
+  const [name, setName] = useState(group.name);
+  return html`<${Modal} title="Renommer le groupe" onClose=${onClose}>
+    <div class="dlg">
+      <label class="field"><span>Nouveau nom</span><input value=${name} maxlength="60" onInput=${(e) => setName(e.target.value)} /></label>
+      <div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button><button class="btn-green" disabled=${!name.trim()} onClick=${() => onSave(name.trim())}>Renommer</button></div>
+    </div>
+  <//>`;
+}

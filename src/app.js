@@ -3,7 +3,7 @@ import { html, Logo, Pseudo } from './ui/common.js';
 import { AuthScreen } from './ui/auth.js';
 import { ContactsPanel } from './ui/contacts.js';
 import { ChatPanel } from './ui/chat.js';
-import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog, OverlayDialog, CustomStatusDialog } from './ui/dialogs.js';
+import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog, OverlayDialog, CustomStatusDialog, CreateGroupDialog, GroupInviteDialog, GroupRenameDialog } from './ui/dialogs.js';
 import { CallView, CallMini } from './ui/callview.js';
 import { CallManager } from './call.js';
 import { GAMES, LOGIC } from './games.js';
@@ -18,6 +18,7 @@ const loadSettings = () => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(l
 export function App({ api, cfg }) {
   const [phase, setPhase] = useState('loading');
   const [me, setMe] = useState(null);
+  const [groups, setGroups] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [msgs, setMsgs] = useState({});
   const [active, setActive] = useState(null);
@@ -148,7 +149,7 @@ export function App({ api, cfg }) {
   }, [phase, me?.id]);
 
   const R = useRef({});
-  R.current = { me, contacts, active, settings, msgs, modal, call };
+  R.current = { me, contacts, groups, active, settings, msgs, modal, call };
   // ---------- Navigation (bouton retour Android, retour du navigateur) ----------
   const ignorePop = useRef(0);
   const singlePane = () => window.matchMedia('(max-width: 599px)').matches;
@@ -179,6 +180,8 @@ export function App({ api, cfg }) {
   // ---------- Chargement ----------
   const refreshMe = async () => { const m = await api.me(); setMe(m); return m; };
   const refreshContacts = async () => { const list = await api.listContacts(); setContacts(list); return list; };
+  const refreshGroups = async () => { try { const list = await api.listGroups(); setGroups(list); return list; } catch (e) { return []; } };
+  const groupOf = (key) => (typeof key === 'string' && key.startsWith('g:') ? groups.find((g) => 'g:' + g.id === key) : null);
 
   const enter = async (status) => {
     try {
@@ -186,6 +189,7 @@ export function App({ api, cfg }) {
       if (status && status !== m.status) { await api.updateProfile({ status }); m = await refreshMe(); }
       await api.heartbeat();
       await refreshContacts();
+      await refreshGroups();
       setPhase('app');
     } catch (e) { setAuthErr('Connexion réussie, mais ton profil n\u2019a pas pu être chargé : ' + e.message); setPhase('auth'); }
   };
@@ -224,6 +228,29 @@ export function App({ api, cfg }) {
       }
       if (!visible && !opened) setUnread((u) => ({ ...u, [other]: (u[other] || 0) + 1 }));
     };
+    const onGroupMessage = (m) => {
+      const { me: my, active: act, settings: st } = R.current;
+      const key = 'g:' + m.group_id;
+      setMsgs((all) => {
+        const list = all[key] || [];
+        if (list.some((x) => x.id === m.id)) return all;
+        return { ...all, [key]: [...list, m] };
+      });
+      if (m.kind === 'system') { refreshGroups(); return; }
+      if (m.sender === my.id) return;
+      const g = R.current.groups.find((x) => x.id === m.group_id);
+      const from = g?.members.find((x) => x.id === m.sender)?.pseudo || 'Quelqu’un';
+      const visible = act === key && !document.hidden;
+      if (m.kind === 'wizz') {
+        play('wizz', st);
+        if (visible && st.vibrate && my.accept_wizz !== false) { setShake(Date.now()); vibrateWizz(); }
+      } else {
+        play('message', st);
+        if (m.kind === 'wink' && act === key) setWink({ id: m.body, key: m.id });
+      }
+      notify(g?.name || 'Groupe', from + ' : ' + (m.kind === 'text' ? m.body.slice(0, 120) : m.kind === 'wizz' ? 'Wizz !' : 'nouveau message'), () => openChat(key));
+      if (!visible) setUnread((u) => ({ ...u, [key]: (u[key] || 0) + 1 }));
+    };
     const onSignal = (s) => {
       if (s.kind === 'typing') setTyping((t) => ({ ...t, [s.sender]: Date.now() }));
       else if (s.kind === 'game') onGameSignal(s.sender, s.payload);
@@ -233,6 +260,7 @@ export function App({ api, cfg }) {
       }
     };
     const onProfileChanged = (p) => {
+      setGroups((gs) => gs.map((g) => (g.members.some((x) => x.id === p.id) ? { ...g, members: g.members.map((x) => (x.id === p.id ? { ...x, ...p } : x)) } : g)));
       if (p.id === R.current.me?.id) { setMe((m) => ({ ...m, ...p })); return; }
       setContacts((list) => list.map((c) => {
         if (c.id !== p.id) return c;
@@ -245,14 +273,15 @@ export function App({ api, cfg }) {
       }));
     };
     const unsub = api.subscribe({
-      onMessage, onSignal, onProfileChanged,
+      onMessage, onSignal, onProfileChanged, onGroupMessage,
+      onGroupsChanged: () => refreshGroups(),
       onContactsChanged: () => refreshContacts().catch(() => {}),
       onStatus: (s) => setNetOk(s === 'SUBSCRIBED')
     });
     const hb = setInterval(() => api.heartbeat().catch(() => {}), 45000);
     const tk = setInterval(() => setTick((n) => n + 1), 20000);
-    const rc = setInterval(() => refreshContacts().catch(() => {}), 120000);
-    const vis = () => { if (!document.hidden) { api.heartbeat().catch(() => {}); refreshContacts().catch(() => {}); const a = R.current.active; if (a) setUnread((u) => ({ ...u, [a]: 0 })); } };
+    const rc = setInterval(() => { refreshContacts().catch(() => {}); refreshGroups(); }, 120000);
+    const vis = () => { if (!document.hidden) { api.heartbeat().catch(() => {}); refreshContacts().catch(() => {}); refreshGroups(); const a = R.current.active; if (a) setUnread((u) => ({ ...u, [a]: 0 })); } };
     document.addEventListener('visibilitychange', vis);
     return () => { unsub(); clearInterval(hb); clearInterval(tk); clearInterval(rc); document.removeEventListener('visibilitychange', vis); };
   }, [phase, me?.id]);
@@ -320,7 +349,7 @@ export function App({ api, cfg }) {
       else if (st === 'prompt') { let no = false; try { no = localStorage.getItem('cvn_push_banner_no') === '1'; } catch (e) {} if (!no) setPushBanner(true); }
     })();
     // Conversation demandée par une notification ou la popup Wizz
-    const openFromNotif = (id) => { if (id && R.current.contacts.some((c) => c.id === id)) openChat(id); else if (id) setTimeout(() => openChat(id), 1500); };
+    const openFromNotif = (id) => { if (id && (R.current.contacts.some((c) => c.id === id) || R.current.groups.some((g) => 'g:' + g.id === id))) openChat(id); else if (id) setTimeout(() => openChat(id), 1500); };
     const params = new URLSearchParams(location.search);
     let fromNotif = false;
     if (params.get('chat')) { fromNotif = true; openFromNotif(params.get('chat')); history.replaceState(null, '', location.pathname); }
@@ -328,7 +357,7 @@ export function App({ api, cfg }) {
     if (!fromNotif) {
       try {
         const last = JSON.parse(localStorage.getItem('cvn_last_chat') || 'null');
-        if (last && Date.now() - last.t < 6 * 3600 * 1000 && R.current.contacts.some((c) => c.id === last.id && c.state === 'accepted')) openChat(last.id);
+        if (last && Date.now() - last.t < 6 * 3600 * 1000 && (R.current.contacts.some((c) => c.id === last.id && c.state === 'accepted') || R.current.groups.some((g) => 'g:' + g.id === last.id))) openChat(last.id);
       } catch (e) {}
     }
     const onSw = (e) => { if (e.data?.type === 'open-chat') openFromNotif(e.data.chat); };
@@ -353,7 +382,7 @@ export function App({ api, cfg }) {
     if (!loaded.current.has(id)) {
       loaded.current.add(id);
       try {
-        const list = await api.loadMessages(id);
+        const list = id.startsWith('g:') ? await api.loadGroupMessages(id.slice(2)) : await api.loadMessages(id);
         setMsgs((all) => {
           const live = (all[id] || []).filter((m) => !list.some((x) => x.id === m.id));
           return { ...all, [id]: [...list, ...live] };
@@ -384,9 +413,12 @@ export function App({ api, cfg }) {
     return () => { window.removeEventListener('popstate', onPop); h?.remove?.(); };
   }, []);
 
-  const pushMine = (m) => setMsgs((all) => { const l = all[m.recipient] || []; return l.some((x) => x.id === m.id) ? all : { ...all, [m.recipient]: [...l, m] }; });
+  const pushMine = (m) => setMsgs((all) => { const k = m.group_id ? 'g:' + m.group_id : m.recipient; const l = all[k] || []; return l.some((x) => x.id === m.id) ? all : { ...all, [k]: [...l, m] }; });
   const sendKind = async (kind, body, meta) => {
-    try { pushMine(await api.sendMessage(active, { kind, body, meta })); return true; } catch (e) { toast(e.message, 'err'); return false; }
+    try {
+      const m = active.startsWith('g:') ? await api.sendGroupMessage(active.slice(2), { kind, body, meta: { ...(meta || {}), from: me.pseudo } }) : await api.sendMessage(active, { kind, body, meta });
+      pushMine(m); return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
   };
   const onSend = (text, style) => sendKind('text', text, { style });
   const onWizz = async () => { if (await sendKind('wizz', '')) { play('wizz', settings); if (settings.vibrate) setShake(Date.now()); } };
@@ -398,7 +430,7 @@ export function App({ api, cfg }) {
     try { const meta = await api.uploadFile(active, f); await sendKind('file', '', meta); } catch (e) { toast(e.message, 'err'); }
   };
   const onTyping = () => {
-    if (!settings.showTyping || !active) return;
+    if (!settings.showTyping || !active || active.startsWith('g:')) return;
     const now = Date.now();
     if (now - lastTyping.current > 3000) { lastTyping.current = now; api.sendSignal(active, 'typing').catch(() => {}); }
   };
@@ -417,7 +449,7 @@ export function App({ api, cfg }) {
     try { await api.updateProfile(patch); setMe({ ...me, ...patch }); setModal(null); toast('Statut mis à jour.'); } catch (e) { toast(e.message, 'err'); }
   };
   const respond = async (id, ok) => { try { await api.respondContact(id, ok); await refreshContacts(); if (ok) toast('Vous êtes maintenant amis !'); } catch (e) { toast(e.message, 'err'); } };
-  const logout = async () => { mgr.current.hangUp(); await disablePush(api).catch(() => {}); await api.signOut(); setModal(null); setPhase('auth'); setMe(null); setContacts([]); setMsgs({}); setActive(null); loaded.current.clear(); };
+  const logout = async () => { mgr.current.hangUp(); await disablePush(api).catch(() => {}); await api.signOut(); setModal(null); setPhase('auth'); setMe(null); setContacts([]); setGroups([]); setMsgs({}); setActive(null); loaded.current.clear(); };
 
   // Efface l'indicateur « écrit… » au bout de 6 s
   useEffect(() => {
@@ -430,10 +462,15 @@ export function App({ api, cfg }) {
   if (phase === 'loading') return html`<div class="splash"><${Logo} size=${120} /><p>Chargement…</p></div>`;
   if (phase === 'auth') return html`<${AuthScreen} api=${api} initialError=${authErr} onLoggedIn=${(st) => { setAuthErr(''); setPhase('loading'); enter(st); }} />`;
 
-  const c = contacts.find((x) => x.id === active && x.state === 'accepted');
+  const group = groupOf(active);
+  const c = group ? { id: active, pseudo: group.name, isGroup: true } : contacts.find((x) => x.id === active && x.state === 'accepted');
+  const friendsList = contacts.filter((x) => x.state === 'accepted');
+  const createGroup = async (name, ids) => {
+    try { const gid = await api.createGroup(name, ids); await refreshGroups(); setModal(null); openChat('g:' + gid); } catch (e) { toast(e.message, 'err'); }
+  };
   const peer = call?.peer ? contacts.find((x) => x.id === call.peer) || { pseudo: 'Ami' } : null;
   const callIsFull = callExpand ?? (settings.callMode === 'full');
-  const dockCall = call && !callIsFull && call.peer === c?.id && call.state !== 'idle' && call.state !== 'incoming' ? call : null;
+  const dockCall = !group && call && !callIsFull && call.peer === c?.id && call.state !== 'idle' && call.state !== 'incoming' ? call : null;
 
   return html`<div class="desk">
     ${api.mode === 'demo' ? html`<div class="demo-bar">Mode démo : rien n'est envoyé sur Internet. Ajoute ta base Supabase dans config.js pour la vraie messagerie.</div>` : null}
@@ -442,13 +479,15 @@ export function App({ api, cfg }) {
       <button class="link" onClick=${() => { setPushBanner(false); try { localStorage.setItem('cvn_push_banner_no', '1'); } catch (e) {} }}>Plus tard</button></div>` : null}
     ${!netOk ? html`<div class="demo-bar warn">Connexion au serveur perdue… reconnexion en cours.</div>` : null}
     <div class="panes">
-      <${ContactsPanel} me=${me} contacts=${contacts} active=${active} unread=${unread}
+      <${ContactsPanel} me=${me} contacts=${contacts} groups=${groups} onNewGroup=${() => setModal({ t: 'newgroup' })} active=${active} unread=${unread}
         onOpen=${openChat} onStatus=${setStatus} onCustomStatus=${() => setModal({ t: 'status' })} onRespond=${respond}
         onAdd=${() => setModal({ t: 'add' })} onProfile=${() => setModal({ t: 'profile' })} onSettings=${() => setModal({ t: 'settings' })} onLogout=${logout}
         dark=${dark} onToggleTheme=${toggleTheme} />
       ${c ? html`<${ChatPanel} key=${c.id} api=${api} me=${me} c=${c} messages=${msgs[c.id] || []} typing=${typing[c.id] && Date.now() - typing[c.id] < 6000}
           settings=${settings} shake=${shake} wink=${wink} dockCall=${dockCall} mgr=${mgr.current} onToggleCallFull=${() => setCallFull(true)}
-          game=${games[c.id]} gameHandlers=${gameHandlersFor(c.id)} onStartGame=${(k) => startGame(c.id, k)}
+          game=${group ? null : games[c.id]} gameHandlers=${group ? {} : gameHandlersFor(c.id)} onStartGame=${(k) => startGame(c.id, k)}
+          group=${group} onGroupInvite=${() => setModal({ t: 'groupadd' })} onGroupRename=${() => setModal({ t: 'grouprename' })}
+          onGroupLeave=${() => setModal({ t: 'confirm', title: 'Quitter le groupe', text: `Quitter « ${group?.name} » ? Tu ne recevras plus ses messages.`, ok: 'Quitter', danger: true, fn: async () => { await api.leaveGroup(group.id); back(); refreshGroups(); setMsgs((all) => { const n = { ...all }; delete n[active]; return n; }); loaded.current.delete(active); } })}
           onSend=${onSend} onWizz=${onWizz} onWink=${onWink} onGif=${onGif} onFile=${onFile} onTyping=${onTyping} onCall=${onCall}
           onBack=${back} onClose=${back}
           onReport=${() => setModal({ t: 'report', c })}
@@ -461,6 +500,11 @@ export function App({ api, cfg }) {
     ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} nowPlaying=${false} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
     ${modal?.t === 'overlay' ? html`<${OverlayDialog} onClose=${() => setModal(null)} onAllow=${() => { Cvn.openOverlaySettings().catch(() => {}); setModal(null); }}
         onSimple=${() => { setSettings({ ...settings, wizzPopup: false }); setModal(null); }} />` : null}
+    ${modal?.t === 'newgroup' ? html`<${CreateGroupDialog} friends=${friendsList} onClose=${() => setModal(null)} onCreate=${createGroup} />` : null}
+    ${modal?.t === 'groupadd' && group ? html`<${GroupInviteDialog} group=${group} friends=${friendsList} onClose=${() => setModal(null)}
+        onInvite=${async (ids) => { try { await api.addGroupMembers(group.id, ids); await refreshGroups(); setModal(null); toast('Invitation envoyée !'); } catch (e) { toast(e.message, 'err'); } }} />` : null}
+    ${modal?.t === 'grouprename' && group ? html`<${GroupRenameDialog} group=${group} onClose=${() => setModal(null)}
+        onSave=${async (n) => { try { await api.renameGroup(group.id, n); await refreshGroups(); setModal(null); } catch (e) { toast(e.message, 'err'); } }} />` : null}
     ${modal?.t === 'status' ? html`<${CustomStatusDialog} me=${me} onClose=${() => setModal(null)} onSave=${saveCustomStatus} />` : null}
     ${modal?.t === 'settings' ? html`<${SettingsDialog} onPreviewSound=${(k) => { unlockAudio(); play(k, { ...settings, sound: true }); }} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}
         push=${push} pushReady=${pushConfigured(cfg)} isNative=${isNative} overlayOk=${overlayOk}

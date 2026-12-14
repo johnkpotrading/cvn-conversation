@@ -50,7 +50,20 @@ export const WINKS = [
   { id: 'tonnerre', name: 'Tonnerre', color: '#38bdf8', d: BOLT },
   { id: 'musique', name: 'Musique', color: '#a78bfa', d: NOTE },
   { id: 'bulles', name: 'Bulles', color: '#34d399', d: BUBBLE },
-  { id: 'rire', name: 'Mort de rire', color: '#fcd34d', d: FACE }
+  { id: 'rire', name: 'Mort de rire', color: '#fcd34d', d: FACE },
+  // Nouveaux clins d'œil (émojis) : « rain » = ça tombe du ciel, sinon ça monte
+  { id: 'anniv', name: 'Joyeux anniversaire', e: '🎂', rain: true },
+  { id: 'fete', name: 'C’est la fête', e: '🎉', rain: true },
+  { id: 'billets', name: 'Pluie de billets', e: '💸', rain: true },
+  { id: 'neige', name: 'Il neige', e: '❄️', rain: true },
+  { id: 'rose', name: 'Une rose pour toi', e: '🌹' },
+  { id: 'bisous', name: 'Gros bisous', e: '💋' },
+  { id: 'feu', name: 'Ça chauffe', e: '🔥' },
+  { id: 'sante', name: 'Santé !', e: '🍻' },
+  { id: 'bouh', name: 'Bouh !', e: '👻' },
+  { id: 'papillons', name: 'Papillons', e: '🦋' },
+  { id: 'licorne', name: 'Licorne magique', e: '🦄' },
+  { id: 'dodo', name: 'Bonne nuit', e: '😴' }
 ];
 
 export const GIFS = [

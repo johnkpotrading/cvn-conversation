@@ -55,6 +55,15 @@ export function Avatar({ p, size = 40, ring = true }) {
   </span>`;
 }
 
+// Avatar d'un groupe : les photos de 2 ou 3 membres empilées
+export function GroupAvatar({ g, me, size = 40 }) {
+  const others = (g.members || []).filter((x) => x.id !== me?.id).slice(0, 3);
+  const k = Math.round(size * 0.62);
+  return html`<span class="group-avatar" style=${{ width: size + 'px', height: size + 'px' }}>
+    ${others.map((p, i) => html`<span class="ga-i" style=${{ left: i * (size - k) / Math.max(1, others.length - 1) + 'px', top: (i % 2) * (size - k) + 'px', zIndex: 3 - i }}><${Avatar} p=${p} size=${k} ring=${false} /></span>`)}
+  </span>`;
+}
+
 export function Dot({ p, color }) {
   return html`<span class="dot" style=${{ background: color || statusColor(p) }}></span>`;
 }

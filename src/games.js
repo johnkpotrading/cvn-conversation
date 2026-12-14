@@ -5,7 +5,9 @@
 export const GAMES = {
   morpion: { name: 'Morpion', emoji: '❌⭕', desc: 'Aligne 3 symboles' },
   dames: { name: 'Dames', emoji: '⚪⚫', desc: 'Règles internationales 10×10' },
-  uno: { name: 'Uno', emoji: '🃏', desc: 'Débarrasse-toi de tes cartes' }
+  uno: { name: 'Uno', emoji: '🃏', desc: 'Débarrasse-toi de tes cartes' },
+  p4: { name: 'Puissance 4', emoji: '🔴🟡', desc: 'Aligne 4 jetons' },
+  navale: { name: 'Bataille navale', emoji: '🚢', desc: 'Coule la flotte adverse' }
 };
 
 const rnd = (n) => {
@@ -234,4 +236,78 @@ export const uno = {
   }
 };
 
-export const LOGIC = { morpion, dames, uno };
+// ===================== Puissance 4 =====================
+export const P4W = 7, P4H = 6;
+export const p4 = {
+  init(prev) {
+    const starter = prev ? 1 - prev.starter : 0;
+    return { b: Array(P4W * P4H).fill(null), turn: starter, starter, winner: null, line: null, last: null, score: prev?.score || [0, 0, 0] };
+  },
+  play(s, me, col) {
+    if (s.winner !== null || s.turn !== me || col < 0 || col >= P4W) return null;
+    let row = -1;
+    for (let r = P4H - 1; r >= 0; r--) if (s.b[r * P4W + col] === null) { row = r; break; }
+    if (row < 0) return null;
+    const b = s.b.slice(); const i = row * P4W + col; b[i] = me;
+    let line = null;
+    for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+      const cells = [i];
+      for (const sgn of [1, -1]) {
+        let r = row + dr * sgn, c = col + dc * sgn;
+        while (r >= 0 && r < P4H && c >= 0 && c < P4W && b[r * P4W + c] === me) { cells.push(r * P4W + c); r += dr * sgn; c += dc * sgn; }
+      }
+      if (cells.length >= 4) { line = cells; break; }
+    }
+    const full = b.every((x) => x !== null);
+    const winner = line ? me : full ? 'draw' : null;
+    const score = s.score.slice();
+    if (winner === 'draw') score[2]++; else if (winner !== null) score[winner]++;
+    return { ...s, b, line, last: i, winner, score, turn: winner === null ? 1 - me : s.turn };
+  },
+  resign(s, me) { const score = s.score.slice(); score[1 - me]++; return { ...s, winner: 1 - me, resigned: me, score }; }
+};
+
+// ===================== Bataille navale =====================
+// Grille 10×10 par joueur, flottes placées au hasard : 5, 4, 3, 3 et 2 cases. On tire chacun son tour.
+export const SHIPS = [5, 4, 3, 3, 2];
+function randomFleet() {
+  for (;;) {
+    const used = new Set(); const fleet = [];
+    let ok = true;
+    for (const len of SHIPS) {
+      let placed = false;
+      for (let t = 0; t < 200 && !placed; t++) {
+        const h = rnd(2) === 0;
+        const r = rnd(h ? 10 : 11 - len), c = rnd(h ? 11 - len : 10);
+        const cells = [...Array(len).keys()].map((k) => (h ? r * 10 + c + k : (r + k) * 10 + c));
+        // Les bateaux ne se touchent pas (même en diagonale)
+        const near = cells.some((x) => { const rr = Math.floor(x / 10), cc = x % 10; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const r2 = rr + a, c2 = cc + b; if (r2 >= 0 && r2 < 10 && c2 >= 0 && c2 < 10 && used.has(r2 * 10 + c2)) return true; } return false; });
+        if (!near) { cells.forEach((x) => used.add(x)); fleet.push(cells); placed = true; }
+      }
+      if (!placed) { ok = false; break; }
+    }
+    if (ok) return fleet;
+  }
+}
+export const navale = {
+  init(prev) {
+    const starter = prev ? 1 - prev.starter : 0;
+    return { fleets: [randomFleet(), randomFleet()], shots: [[], []], turn: starter, starter, winner: null, last: null, score: prev?.score || [0, 0] };
+  },
+  sunk(fleet, shots) { return fleet.map((ship) => ship.every((x) => shots.includes(x))); },
+  play(s, me, i) {
+    if (s.winner !== null || s.turn !== me || i < 0 || i > 99 || s.shots[me].includes(i)) return null;
+    const shots = s.shots.map((x) => x.slice()); shots[me].push(i);
+    const target = s.fleets[1 - me];
+    const ship = target.findIndex((sh) => sh.includes(i));
+    const hit = ship >= 0;
+    const sunk = hit && target[ship].every((x) => shots[me].includes(x));
+    const all = target.every((sh) => sh.every((x) => shots[me].includes(x)));
+    const score = s.score.slice();
+    if (all) score[me]++;
+    return { ...s, shots, last: { by: me, i, hit, sunk }, winner: all ? me : null, score, turn: all ? me : 1 - me };
+  },
+  resign(s, me) { const score = s.score.slice(); score[1 - me]++; return { ...s, winner: 1 - me, resigned: me, score }; }
+};
+
+export const LOGIC = { morpion, dames, uno, p4, navale };

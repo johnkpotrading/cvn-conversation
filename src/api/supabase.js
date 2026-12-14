@@ -128,6 +128,38 @@ export function createSupabaseApi(cfg) {
       return data;
     },
 
+    // ---------- Groupes ----------
+    async listGroups() {
+      const { data: mine, error } = await sb.from('group_members').select('group_id').eq('user_id', uid);
+      if (error) { if (/group_members|does not exist|schema cache/i.test(error.message)) return []; fail(error); }
+      const ids = (mine || []).map((r) => r.group_id);
+      if (!ids.length) return [];
+      const [{ data: gs, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
+        sb.from('groups').select('*').in('id', ids),
+        sb.from('group_members').select('group_id, user_id').in('group_id', ids)
+      ]);
+      fail(e1); fail(e2);
+      const uids = [...new Set((mem || []).map((m) => m.user_id))];
+      const { data: profs, error: e3 } = await sb.from('profiles').select(PROFILE_COLS).in('id', uids);
+      fail(e3);
+      const byId = Object.fromEntries((profs || []).map((p) => [p.id, p]));
+      return (gs || []).map((g) => ({ ...g, members: (mem || []).filter((m) => m.group_id === g.id).map((m) => byId[m.user_id] || { id: m.user_id, pseudo: '?' }) }));
+    },
+    async createGroup(name, members) { const { data, error } = await sb.rpc('create_group', { p_name: name, p_members: members }); fail(error); return data; },
+    async addGroupMembers(gid, members) { const { error } = await sb.rpc('add_group_members', { p_group: gid, p_members: members }); fail(error); },
+    async renameGroup(gid, name) { const { error } = await sb.rpc('rename_group', { p_group: gid, p_name: name }); fail(error); },
+    async leaveGroup(gid) { const { error } = await sb.rpc('leave_group', { p_group: gid }); fail(error); },
+    async loadGroupMessages(gid, limit = 80) {
+      const { data, error } = await sb.from('group_messages').select('*').eq('group_id', gid).order('created_at', { ascending: false }).limit(limit);
+      fail(error);
+      return (data || []).reverse();
+    },
+    async sendGroupMessage(gid, { kind, body = '', meta = {} }) {
+      const { data, error } = await sb.from('group_messages').insert({ group_id: gid, sender: uid, kind, body, meta }).select().single();
+      fail(error);
+      return data;
+    },
+
     async sendSignal(other, kind, payload = {}) {
       const { error } = await sb.from('signals').insert({ sender: uid, recipient: other, kind, payload });
       fail(error);
@@ -150,6 +182,8 @@ export function createSupabaseApi(cfg) {
           sb.from('signals').delete().eq('id', p.new.id).then(() => {});
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'contacts', filter: `owner=eq.${uid}` }, () => h.onContactsChanged?.())
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages' }, (p) => h.onGroupMessage?.(p.new))
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_members', filter: `user_id=eq.${uid}` }, () => h.onGroupsChanged?.())
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, (p) => h.onProfileChanged?.(p.new))
         .subscribe((status) => h.onStatus?.(status));
       return () => { sb.removeChannel(ch); };
@@ -168,6 +202,11 @@ function translate(msg) {
   if (/row-level security/i.test(m)) return 'Action refusée par le serveur (vous n\u2019êtes peut-être plus amis).';
   if (/mime type|not supported/i.test(m)) return 'Ce type de fichier n\u2019est pas accepté.';
   if (/maximum allowed size|too large|Payload too large/i.test(m)) return 'Fichier trop lourd.';
+  if (/group_name/.test(m)) return 'Le nom du groupe doit faire entre 1 et 60 caractères.';
+  if (/group_members/.test(m) && /raise|P0001|group_members$/.test(m)) return 'Choisis au moins un ami à mettre dans le groupe.';
+  if (/group_full/.test(m)) return 'Un groupe ne peut pas dépasser 20 personnes.';
+  if (/not_member/.test(m)) return 'Tu ne fais plus partie de ce groupe.';
+  if (/create_group|group_messages|function .*group/i.test(m)) return 'Base de données pas à jour : lance le fichier maj-6-groupes.sql dans Supabase.';
   if (/pseudo_font/i.test(m)) return 'Base de données pas à jour : lance le fichier maj-4.sql dans Supabase.';
   if (/listenbrainz/i.test(m)) return /check/i.test(m) ? 'Pseudo ListenBrainz invalide.' : 'Base de données pas à jour : lance le fichier maj-3-musique.sql dans Supabase.';
   if (/pseudo_fx|column .* does not exist/i.test(m)) return 'Base de données pas à jour : lance le fichier maj-2.sql dans Supabase.';

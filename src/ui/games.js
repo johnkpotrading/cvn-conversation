@@ -1,7 +1,7 @@
 // Fenêtre de jeu dans la conversation (comme les « Activités » de MSN) : Morpion, Dames, Uno
 import { useState } from 'preact/hooks';
 import { html, Pseudo, Icon } from './common.js';
-import { GAMES, LOGIC, N, damesMoves, unoPlayable, isWild, UNO_COLORS, UNO_NAMES } from '../games.js';
+import { GAMES, LOGIC, N, damesMoves, unoPlayable, isWild, UNO_COLORS, UNO_NAMES, P4W, P4H } from '../games.js';
 
 // ---------- Morpion ----------
 function Morpion({ s, me, onPlay }) {
@@ -96,6 +96,52 @@ function Uno({ s, me, onPlay }) {
   </div>`;
 }
 
+// ---------- Puissance 4 ----------
+function Puissance4({ s, me, onPlay }) {
+  const myTurn = s.turn === me && s.winner === null;
+  const colFull = (c) => s.b[c] !== null;
+  return html`<div class="p4-wrap">
+    <div class="p4" role="grid" aria-label="Grille de Puissance 4">
+      ${[...Array(P4W).keys()].map((c) => html`<button class="p4-col" disabled=${!myTurn || colFull(c)} aria-label=${'Jouer dans la colonne ' + (c + 1)} onClick=${() => onPlay(LOGIC.p4.play(s, me, c))}>
+        ${[...Array(P4H).keys()].map((r) => { const i = r * P4W + c; const v = s.b[i];
+          return html`<span class=${'p4-cell' + (v === 0 ? ' red' : v === 1 ? ' yel' : '') + (s.line?.includes(i) ? ' win' : '') + (s.last === i ? ' drop' : '')} style=${s.last === i ? { '--r': r } : null}></span>`; })}
+      </button>`)}
+    </div>
+    <p class="small center">Tu as les jetons ${me === 0 ? html`<b style="color:#dc2626">rouges</b>` : html`<b style="color:#ca8a04">jaunes</b>`}. Touche une colonne pour lâcher ton jeton.</p>
+  </div>`;
+}
+
+// ---------- Bataille navale ----------
+function NavGrid({ shots, fleet, showShips, onShoot, disabled, label, big }) {
+  const sunkCells = new Set();
+  fleet.forEach((ship) => { if (ship.every((x) => shots.includes(x))) ship.forEach((x) => sunkCells.add(x)); });
+  const shipCells = new Set(fleet.flat());
+  return html`<div class=${'nav-grid' + (big ? ' big' : '')} role="grid" aria-label=${label}>
+    ${[...Array(100).keys()].map((i) => {
+      const shot = shots.includes(i); const isShip = shipCells.has(i);
+      const cls = 'nav-cell' + (showShips && isShip ? ' ship' : '') + (shot ? (isShip ? ' hit' : ' miss') : '') + (sunkCells.has(i) ? ' sunk' : '');
+      const content = shot ? (isShip ? '✹' : '•') : '';
+      return onShoot ? html`<button class=${cls} disabled=${disabled || shot} onClick=${() => onShoot(i)} aria-label=${'Tirer en ' + 'ABCDEFGHIJ'[Math.floor(i / 10)] + ((i % 10) + 1)}>${content}</button>`
+        : html`<span class=${cls}>${content}</span>`;
+    })}
+  </div>`;
+}
+function Navale({ s, me, onPlay }) {
+  const myTurn = s.turn === me && s.winner === null;
+  const opp = 1 - me;
+  const sunkOpp = LOGIC.navale.sunk(s.fleets[opp], s.shots[me]).filter(Boolean).length;
+  const sunkMine = LOGIC.navale.sunk(s.fleets[me], s.shots[opp]).filter(Boolean).length;
+  const l = s.last;
+  const msg = !l ? 'Tire sur la flotte ennemie !' : l.by === me ? (l.sunk ? 'Touché… coulé ! 💥' : l.hit ? 'Touché ! 🔥' : 'Dans l’eau… 💧') : (l.sunk ? 'Ton ami a coulé un de tes bateaux !' : l.hit ? 'Ton ami t’a touché !' : 'Ton ami a tiré dans l’eau.');
+  return html`<div class="navale">
+    <p class="uno-log">${msg}</p>
+    <div class="nav-title">Flotte ennemie <span class="small">(${sunkOpp}/5 coulés)</span></div>
+    <${NavGrid} big shots=${s.shots[me]} fleet=${s.fleets[opp]} showShips=${s.winner !== null} onShoot=${(i) => onPlay(LOGIC.navale.play(s, me, i))} disabled=${!myTurn} label="Flotte ennemie" />
+    <div class="nav-title">Ma flotte <span class="small">(${sunkMine}/5 coulés)</span></div>
+    <${NavGrid} shots=${s.shots[opp]} fleet=${s.fleets[me]} showShips=${true} label="Ma flotte" />
+  </div>`;
+}
+
 // ---------- Fenêtre commune ----------
 export function GamePane({ game, me, peer, onState, onAccept, onDecline, onClose, onRematch, onResign }) {
   const [min, setMin] = useState(false);
@@ -103,7 +149,7 @@ export function GamePane({ game, me, peer, onState, onAccept, onDecline, onClose
   const s = game.s;
   const myIdx = game.me;
   const over = s && s.winner !== null && s.winner !== undefined;
-  const scoreTxt = s?.score ? `${s.score[myIdx]} – ${s.score[1 - myIdx]}` + (game.type === 'morpion' && s.score[2] ? ` (nuls : ${s.score[2]})` : '') : '';
+  const scoreTxt = s?.score ? `${s.score[myIdx]} – ${s.score[1 - myIdx]}` + ((game.type === 'morpion' || game.type === 'p4') && s.score[2] ? ` (nuls : ${s.score[2]})` : '') : '';
   let headline = '';
   if (game.status === 'active' && s) {
     if (over) headline = s.winner === 'draw' ? 'Match nul !' : s.resigned !== undefined ? (s.resigned === myIdx ? 'Tu as abandonné.' : 'Ton ami a abandonné : tu gagnes !') : s.winner === myIdx ? 'Tu as gagné ! 🎉' : 'Perdu… revanche ?';
@@ -127,6 +173,8 @@ export function GamePane({ game, me, peer, onState, onAccept, onDecline, onClose
         ${game.type === 'morpion' ? html`<${Morpion} s=${s} me=${myIdx} onPlay=${play} />` : null}
         ${game.type === 'dames' ? html`<${Dames} s=${s} me=${myIdx} onPlay=${play} />` : null}
         ${game.type === 'uno' ? html`<${Uno} s=${s} me=${myIdx} onPlay=${play} />` : null}
+        ${game.type === 'p4' ? html`<${Puissance4} s=${s} me=${myIdx} onPlay=${play} />` : null}
+        ${game.type === 'navale' ? html`<${Navale} s=${s} me=${myIdx} onPlay=${play} />` : null}
         <div class="game-foot">
           ${over ? html`<button class="btn-green sm" onClick=${onRematch}>Rejouer</button>` : html`<button class="btn sm" onClick=${onResign}>Abandonner</button>`}
           ${game.type === 'dames' ? html`<span class="small">Tu as les ${myIdx === 0 ? 'blancs (tu commences)' : 'noirs'}</span>` : null}

@@ -1,6 +1,6 @@
 import { GamePane, GameMenu } from './games.js';
 import { useState, useRef, useEffect, useLayoutEffect } from 'preact/hooks';
-import { html, Avatar, Pseudo, Dot, Icon, Smiley, BoltIcon, Win, EarsSmiley } from './common.js';
+import { html, Avatar, Pseudo, Dot, Icon, Smiley, BoltIcon, Win, EarsSmiley, GroupAvatar } from './common.js';
 import { CallDock } from './callview.js';
 import { SMILEYS, WINKS, GIFS, FONTS, COLORS, BGS, parseSmileys, statusLabel, fmtSize, fmtTime, isDark, ink } from '../data.js';
 
@@ -30,7 +30,13 @@ function Body({ m }) {
   return html`<div class="body" style=${styleOf(m.meta?.style)}>${parseSmileys(m.body).map((p) => (p.s ? html`<${Smiley} s=${p.s} />` : p.t))}</div>`;
 }
 
-export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink, dockCall, mgr, onToggleCallFull, game, gameHandlers = {}, onStartGame, onSend, onWizz, onWink, onGif, onFile, onTyping, onCall, onBack, onBlock, onRemove, onReport, onClose }) {
+// Dessin d'un clin d'œil : forme vectorielle ou émoji
+function WinkGlyph({ w, size = 32, cls = '', style = {}, pop }) {
+  if (w.e) return html`<span class=${'wink-emo ' + cls} style=${{ ...style, fontSize: Math.round(size * 0.86) + 'px', width: size + 'px', height: size + 'px' }} aria-hidden="true">${w.e}</span>`;
+  return html`<svg class=${cls} style=${style} width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path d=${w.d} fill=${w.color} stroke=${pop ? '#fff' : 'rgba(0,0,0,.2)'} stroke-width=${pop ? '.8' : '.6'} stroke-linejoin="round" opacity=${pop === false ? '.85' : '1'}/></svg>`;
+}
+
+export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink, dockCall, mgr, onToggleCallFull, game, gameHandlers = {}, onStartGame, group, onGroupInvite, onGroupRename, onGroupLeave, onSend, onWizz, onWink, onGif, onFile, onTyping, onCall, onBack, onBlock, onRemove, onReport, onClose }) {
   const [draft, setDraft] = useState('');
   const [menu, setMenu] = useState(null);
   const [tab, setTab] = useState('emo');
@@ -81,13 +87,14 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
   let prev = null;
   const items = messages.map((m) => {
     const mine = m.sender === me.id;
-    const who = mine ? me : c;
+    const who = mine ? me : group ? (group.members.find((x) => x.id === m.sender) || { pseudo: m.meta?.from || 'Ancien membre' }) : c;
+    if (m.kind === 'system') { prev = m; return html`<div class="sys" key=${m.id}>👥 ${m.body}<time>${fmtTime(m.created_at)}</time></div>`; }
     const head = !(prev && prev.sender === m.sender && prev.kind !== 'wizz' && prev.kind !== 'wink' && m.kind === prev.kind && Date.parse(m.created_at) - Date.parse(prev.created_at) < 300000);
     prev = m;
-    if (m.kind === 'wizz') return html`<div class="sys wizz" key=${m.id}><${EarsSmiley} size=${22} />${mine ? 'Vous avez envoyé un Wizz !' : html`<${Pseudo} p=${c} /> vous a envoyé un Wizz !`}<time>${fmtTime(m.created_at)}</time></div>`;
+    if (m.kind === 'wizz') return html`<div class="sys wizz" key=${m.id}><${EarsSmiley} size=${22} />${mine ? 'Vous avez envoyé un Wizz !' : html`<${Pseudo} p=${who} /> ${group ? 'a envoyé un Wizz au groupe !' : 'vous a envoyé un Wizz !'}`}<time>${fmtTime(m.created_at)}</time></div>`;
     if (m.kind === 'wink') {
       const w = WINKS.find((x) => x.id === m.body) || WINKS[0];
-      return html`<div class="sys" key=${m.id}><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d=${w.d} fill=${w.color}/></svg>${mine ? `Vous avez envoyé le clin d'œil « ${w.name} »` : html`<${Pseudo} p=${c} /> vous envoie le clin d'œil « ${w.name} »`}<time>${fmtTime(m.created_at)}</time></div>`;
+      return html`<div class="sys" key=${m.id}><${WinkGlyph} w=${w} size=${16} />${mine ? `Vous avez envoyé le clin d'œil « ${w.name} »` : html`<${Pseudo} p=${who} /> ${group ? 'envoie' : 'vous envoie'} le clin d'œil « ${w.name} »`}<time>${fmtTime(m.created_at)}</time></div>`;
     }
     return html`<div class=${'msg-item' + (mine ? ' mine' : '')} key=${m.id}>
       ${head ? html`<div class="who"><${Pseudo} p=${who} fallback=${mine ? '#1d6fd6' : '#c0267a'} /> <span>${m.kind === 'gif' ? 'envoie un GIF' : m.kind === 'file' ? 'envoie un fichier' : 'dit'} :</span><time>${fmtTime(m.created_at)}</time></div>` : null}
@@ -100,26 +107,36 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
   const w = wink ? WINKS.find((x) => x.id === wink.id) : null;
 
   return html`<div class="chat-wrap" ref=${winRef}>
-  <${Win} cls="chat-win" onClose=${onClose} title=${html`<${Pseudo} p=${c} /> — Conversation`}>
+  <${Win} cls="chat-win" onClose=${onClose} title=${group ? group.name + ' — Conversation de groupe' : html`<${Pseudo} p=${c} /> — Conversation`}>
     <div class="chat-head">
       <button class="icon-btn back" aria-label="Retour aux contacts" onClick=${onBack}><${Icon} name="back" size=${24} /></button>
-      <span class="chat-av"><${Avatar} p=${c} size=${44} /><${Dot} p=${c} /></span>
+      ${group ? html`<span class="chat-av group-av"><${GroupAvatar} g=${group} me=${me} size=${44} /></span>
+      <div class="chat-id">
+        <b class="pseudo big group-name">${group.name}</b>
+        <span class="psm">${group.members.length} membres · ${group.members.filter((x) => x.id !== me.id).map((x) => x.pseudo).join(', ')}</span>
+      </div>` : html`<span class="chat-av"><${Avatar} p=${c} size=${44} /><${Dot} p=${c} /></span>
       <div class="chat-id">
         <${Pseudo} p=${c} cls="big" />
         <span class="psm">${typing ? html`<i>est en train d'écrire…</i>` : statusLabel(c) + (c.music ? ' · ♪ ' + c.music : c.psm ? ' · ' + c.psm : '')}</span>
-      </div>
+      </div>`}
+      ${group ? html`<button class="tool" onClick=${onGroupInvite} title="Inviter des amis dans le groupe"><${Icon} name="userPlus" size=${22} /><span>Inviter</span></button>` : html`
       <button class="tool" onClick=${() => onCall(true)} title="Appel webcam"><${Icon} name="video" size=${22} /><span>Webcam</span></button>
       <button class="tool" onClick=${() => onCall(false)} title="Appel audio"><${Icon} name="phone" size=${22} /><span>Appel</span></button>
       <div class="me-menu">
         <button class="tool" onClick=${() => setGmenu(!gmenu)} title="Jouer avec ton ami" aria-expanded=${gmenu}><${Icon} name="game" size=${22} /><span>Jeux</span></button>
         ${gmenu ? html`<div onClick=${() => setGmenu(false)}><${GameMenu} onPick=${(k) => onStartGame?.(k)} /></div>` : null}
       </div>
+      `}
       <div class="me-menu">
         <button class="icon-btn" aria-label="Plus d'options" aria-expanded=${more} onClick=${() => setMore(!more)}><${Icon} name="more" size=${22} width=${3} /></button>
         ${more ? html`<div class="menu right" onClick=${() => setMore(false)}>
-          <button onClick=${onReport}>Signaler un abus</button>
-          <button onClick=${onRemove}>Retirer de mes amis</button>
-          <button class="danger" onClick=${onBlock}>Bloquer</button>
+          ${group ? html`
+            <button onClick=${onGroupInvite}>Inviter des amis</button>
+            <button onClick=${onGroupRename}>Renommer le groupe</button>
+            <button class="danger" onClick=${onGroupLeave}>Quitter le groupe</button>` : html`
+            <button onClick=${onReport}>Signaler un abus</button>
+            <button onClick=${onRemove}>Retirer de mes amis</button>
+            <button class="danger" onClick=${onBlock}>Bloquer</button>`}
         </div>` : null}
       </div>
     </div>
@@ -132,16 +149,16 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
           ${messages.length ? items : html`<div class="hello">Dis bonjour à <${Pseudo} p=${c} /> ! Envoie un message, un smiley… ou un Wizz.</div>`}
         </div>
         ${w ? html`<div class="wink-layer" key=${wink.key} aria-hidden="true">
-          <svg class="wink-pop" viewBox="0 0 24 24"><path d=${w.d} fill=${w.color} stroke="#fff" stroke-width=".8" stroke-linejoin="round"/></svg>
-          ${[6, 18, 30, 42, 54, 66, 78, 88].map((l, i) => html`<svg class="wink-float" viewBox="0 0 24 24" style=${{ left: l + '%', width: 28 + (i % 3) * 14 + 'px', height: 28 + (i % 3) * 14 + 'px', animationDelay: i * 0.12 + 's' }}><path d=${w.d} fill=${w.color} opacity=".85"/></svg>`)}
+          <${WinkGlyph} w=${w} size=${180} cls="wink-pop" pop=${true} />
+          ${(w.rain ? [4, 12, 20, 28, 36, 44, 52, 60, 68, 76, 84, 92] : [6, 18, 30, 42, 54, 66, 78, 88]).map((l, i) => html`<${WinkGlyph} w=${w} size=${28 + (i % 3) * 14} pop=${false} cls=${w.rain ? 'wink-rain' : 'wink-float'} style=${{ left: l + '%', animationDelay: (w.rain ? (i % 4) * 0.18 + (i % 3) * 0.07 : i * 0.12) + 's' }} />`)}
         </div>` : null}
         <div class="compose">
-          <div class="fmt-bar">
+          <div class=${'fmt-bar' + (group ? ' five' : '')}>
             <button class=${'fmt' + (menu === 'font' ? ' on' : '')} onClick=${() => toggle('font')} aria-label="Police" title="Police"><b class="fmt-a">A</b><span class="lbl">Police</span></button>
             <button class=${'fmt' + (menu === 'smileys' ? ' on' : '')} onClick=${() => toggle('smileys')} title="Émoticônes et GIF"><${Smiley} s=${SMILEYS[0]} size=${17} /><span class="lbl">Smileys</span></button>
             <button class=${'fmt' + (menu === 'winks' ? ' on' : '')} onClick=${() => toggle('winks')} title="Clins d'œil animés"><${Smiley} s=${SMILEYS[2]} size=${17} /><span class="lbl">Clin d'œil</span></button>
             <button class=${'fmt' + (menu === 'bg' ? ' on' : '')} onClick=${() => toggle('bg')} title="Fond de la conversation"><${Icon} name="image" size=${17} color="#0e5fa8" /><span class="lbl">Fonds</span></button>
-            <button class="fmt" onClick=${() => fileIn.current?.click()} aria-label="Envoyer un fichier" title="Envoyer un fichier ou une photo"><${Icon} name="clip" size=${17} color="#0e5fa8" /><span class="lbl">Fichier</span></button>
+${group ? null : html`            <button class="fmt" onClick=${() => fileIn.current?.click()} aria-label="Envoyer un fichier" title="Envoyer un fichier ou une photo"><${Icon} name="clip" size=${17} color="#0e5fa8" /><span class="lbl">Fichier</span></button>`}
             <button class="fmt wizz" onClick=${() => { setMenu(null); onWizz(); }} title="Envoyer un Wizz"><${BoltIcon} size=${17} /><span class="lbl">WIZZ</span></button>
             <input ref=${fileIn} type="file" hidden onChange=${(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
           </div>
@@ -176,7 +193,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
 
           ${menu === 'winks' ? html`<div class="pop">
             <div class="pop-title">Clins d'œil animés : ils s'affichent en grand chez ton ami</div>
-            <div class="grid3">${WINKS.map((x) => html`<button class="cell wink" onClick=${() => { setMenu(null); onWink(x.id); }}><svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true"><path d=${x.d} fill=${x.color} stroke="rgba(0,0,0,.2)" stroke-width=".6"/></svg>${x.name}</button>`)}</div>
+            <div class="grid3">${WINKS.map((x) => html`<button class="cell wink" onClick=${() => { setMenu(null); onWink(x.id); }}><${WinkGlyph} w=${x} size=${32} />${x.name}</button>`)}</div>
           </div>` : null}
 
           ${menu === 'bg' ? html`<div class="pop">
@@ -190,10 +207,14 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
           </div>` : null}
         </div>
       </div>
-      <aside class=${'side-avs' + (dockCall || game ? ' in-call' : '')}>
+      ${group ? html`<aside class="group-side" aria-label="Membres du groupe">
+        <div class="pop-title">Membres (${group.members.length})</div>
+        <ul>${group.members.map((x) => html`<li><span class="contact-av"><${Avatar} p=${x} size=${30} /><${Dot} p=${x} /></span><${Pseudo} p=${x} />${x.id === me.id ? html`<span class="st-tag">(toi)</span>` : null}</li>`)}</ul>
+        <button class="btn sm" onClick=${onGroupInvite}><${Icon} name="userPlus" size=${15} /> Inviter</button>
+      </aside>` : html`<aside class=${'side-avs' + (dockCall || game ? ' in-call' : '')}>
         <div class="frame pink"><${Avatar} p=${c} size=${132} ring=${false} /></div>
         <div class="frame"><${Avatar} p=${me} size=${132} ring=${false} /></div>
-      </aside>
+      </aside>`}
     </div>
   <//>
   </div>`;
