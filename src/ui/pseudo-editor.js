@@ -1,6 +1,6 @@
 import { useState, useRef } from 'preact/hooks';
 import { html, fxStyle } from './common.js';
-import { ink } from '../data.js';
+import { ink, FONTS, fontCss } from '../data.js';
 import { graphemes, codePoints, MAX_PSEUDO, FANCY, applyFont, SYMBOLS, BIG_PALETTE, gradient, RAINBOW, isHex, realign } from '../pseudo-tools.js';
 
 const DEFAULT_COLOR = '#1d6fd6';
@@ -8,6 +8,8 @@ const DEFAULT_COLOR = '#1d6fd6';
 // Éditeur de pseudo complet, comme sur MSN : texte libre, symboles, polices, couleurs, dégradés, styles
 export function PseudoEditor({ value, onChange }) {
   const { text, colors, fx } = value;
+  const pfont = value.font || 0;
+  const ff = { fontFamily: fontCss(pfont) };
   const letters = graphemes(text);
   const [sel, setSel] = useState([]); // indices des lettres sélectionnées ; vide = tout le pseudo
   const [tab, setTab] = useState('couleurs');
@@ -21,7 +23,7 @@ export function PseudoEditor({ value, onChange }) {
   const caret = useRef(null);
 
   const targets = () => (sel.length ? [...sel].sort((a, b) => a - b) : letters.map((_, i) => i));
-  const set = (patch) => onChange({ text, colors, fx, ...patch });
+  const set = (patch) => onChange({ ...value, text, colors, fx, ...patch });
 
   const setText = (t) => {
     let g = graphemes(t);
@@ -30,7 +32,7 @@ export function PseudoEditor({ value, onChange }) {
     const nc = realign(letters, g, colors.slice(0, letters.length), (prev) => prev || DEFAULT_COLOR);
     const nf = realign(letters, g, fx.slice(0, letters.length), (prev) => prev || '');
     setSel((s) => s.filter((i) => i < g.length));
-    onChange({ text: nt, colors: nc, fx: nf });
+    onChange({ ...value, text: nt, colors: nc, fx: nf });
   };
 
   const insert = (sym) => {
@@ -73,8 +75,8 @@ export function PseudoEditor({ value, onChange }) {
 
   return html`<div class="pseudo-ed">
     <div class="pe-previews">
-      <div class="pe-prev light"><span class="pseudo big">${letters.map((ch, i) => html`<span style=${fxStyle(fx[i], colors[i] || DEFAULT_COLOR)}>${ch}</span>`)}</span></div>
-      <div class="pe-prev dark"><span class="pseudo big">${letters.map((ch, i) => html`<span style=${fxStyle(fx[i], (colors[i] || DEFAULT_COLOR).toLowerCase() === '#13283a' ? '#e6eef5' : colors[i] || DEFAULT_COLOR)}>${ch}</span>`)}</span></div>
+      <div class="pe-prev light"><span class="pseudo big" style=${ff}>${letters.map((ch, i) => html`<span style=${fxStyle(fx[i], colors[i] || DEFAULT_COLOR)}>${ch}</span>`)}</span></div>
+      <div class="pe-prev dark"><span class="pseudo big" style=${ff}>${letters.map((ch, i) => html`<span style=${fxStyle(fx[i], (colors[i] || DEFAULT_COLOR).toLowerCase() === '#13283a' ? '#e6eef5' : colors[i] || DEFAULT_COLOR)}>${ch}</span>`)}</span></div>
     </div>
 
     <label class="field"><span>Mon pseudo <small>(${count}/${MAX_PSEUDO} : lettres, chiffres, symboles, émojis, tout est permis)</small></span>
@@ -83,7 +85,7 @@ export function PseudoEditor({ value, onChange }) {
         onClick=${(e) => { caret.current = e.target.selectionStart; }} onKeyUp=${(e) => { caret.current = e.target.selectionStart; }} /></label>
 
     <div class="pe-tabs" role="tablist">
-      ${[['couleurs', 'Couleurs'], ['degrade', 'Dégradés'], ['styles', 'Styles'], ['polices', 'Polices'], ['symboles', 'Symboles']].map(([k, n]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${n}</button>`)}
+      ${[['couleurs', 'Couleurs'], ['degrade', 'Dégradés'], ['styles', 'Styles'], ['ecriture', 'Écriture'], ['polices', 'Lettres'], ['symboles', 'Symboles']].map(([k, n]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${n}</button>`)}
     </div>
 
     <div class="pe-letters-head">
@@ -130,6 +132,11 @@ export function PseudoEditor({ value, onChange }) {
         <button class="chip" onClick=${() => set({ fx: letters.map(() => '') })}>Enlever tous les styles</button>
       </div>
       <p class="small">G = gras · I = italique · S = souligné · B = barré. Ils s'appliquent aux lettres sélectionnées.</p>
+    </div>` : null}
+
+    ${tab === 'ecriture' ? html`<div class="pe-panel">
+      <div class="pe-fonts">${FONTS.map((f, i) => html`<button class=${'cell' + (pfont === i ? ' sel' : '')} style=${{ fontFamily: f.css, fontSize: f.small ? '11px' : '16px' }} onClick=${() => set({ font: i })}>${f.name}</button>`)}</div>
+      <p class="small">La police d'écriture s'applique à tout ton pseudo, chez tous tes amis.</p>
     </div>` : null}
 
     ${tab === 'polices' ? html`<div class="pe-panel">

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { html, Logo, Win } from './common.js';
+import { html, Logo, Win, PasswordInput } from './common.js';
 
 export function AuthScreen({ api, onLoggedIn, initialError = '' }) {
   const [tab, setTab] = useState('login');
@@ -47,7 +47,7 @@ export function AuthScreen({ api, onLoggedIn, initialError = '' }) {
         </div>
         ${tab === 'signup' ? html`<label class="field"><span>Pseudo</span><input value=${pseudo} onInput=${(e) => setPseudo(e.target.value)} maxlength="30" placeholder="★ Ton pseudo ★" autocomplete="nickname" required /></label>` : null}
         <label class="field"><span>Adresse e-mail</span><input type="email" value=${email} onInput=${(e) => setEmail(e.target.value)} autocomplete="email" required /></label>
-        ${tab !== 'forgot' ? html`<label class="field"><span>Mot de passe</span><input type="password" value=${password} onInput=${(e) => setPassword(e.target.value)} minlength="6" autocomplete=${tab === 'signup' ? 'new-password' : 'current-password'} required /></label>` : null}
+        ${tab !== 'forgot' ? html`<div class="field"><label for="auth-pw">Mot de passe</label><${PasswordInput} id="auth-pw" value=${password} onInput=${(e) => setPassword(e.target.value)} minlength="6" autocomplete=${tab === 'signup' ? 'new-password' : 'current-password'} required /></div>` : null}
         ${tab === 'login' ? html`<label class="field row"><span>Apparaître</span>
           <select value=${status} onChange=${(e) => setStatus(e.target.value)}>
             <option value="online">En ligne</option><option value="busy">Occupé</option><option value="away">Absent</option><option value="invisible">Hors ligne</option>

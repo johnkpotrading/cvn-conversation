@@ -1,7 +1,7 @@
 import { h } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
-import { statusColor, ink } from '../data.js';
+import { statusColor, ink, fontCss, FONTS } from '../data.js';
 import { graphemes } from '../pseudo-tools.js';
 
 export const html = htm.bind(h);
@@ -42,8 +42,10 @@ export function Pseudo({ p, cls = '', fallback = '#13283a' }) {
   const text = p?.pseudo || '';
   const colors = Array.isArray(p?.pseudo_colors) ? p.pseudo_colors : [];
   const fx = Array.isArray(p?.pseudo_fx) ? p.pseudo_fx : [];
-  if (!colors.length && !fx.length) return html`<span class=${'pseudo ' + cls} style=${{ color: ink(fallback) }}>${text}</span>`;
-  return html`<span class=${'pseudo ' + cls}>${graphemes(text).map((ch, i) => html`<span style=${fxStyle(fx[i], ink(colors[i] || fallback))}>${ch}</span>`)}</span>`;
+  const font = p?.pseudo_font ? { fontFamily: fontCss(p.pseudo_font) } : {};
+  const fcls = 'pseudo ' + cls + (FONTS[p?.pseudo_font]?.small ? ' tiny-font' : '');
+  if (!colors.length && !fx.length) return html`<span class=${fcls} style=${{ color: ink(fallback), ...font }}>${text}</span>`;
+  return html`<span class=${fcls} style=${font}>${graphemes(text).map((ch, i) => html`<span style=${fxStyle(fx[i], ink(colors[i] || fallback))}>${ch}</span>`)}</span>`;
 }
 
 export function Avatar({ p, size = 40, ring = true }) {
@@ -65,7 +67,19 @@ export function Smiley({ s, size = 22 }) {
   </svg>`;
 }
 
+// Champ mot de passe avec l'œil pour l'afficher / le masquer
+export function PasswordInput(props) {
+  const [show, setShow] = useState(false);
+  return html`<span class="pw-field">
+    <input ...${props} type=${show ? 'text' : 'password'} autocapitalize="off" spellcheck="false" />
+    <button type="button" class="pw-eye" aria-label=${show ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} aria-pressed=${show} onClick=${() => setShow(!show)}><${Icon} name=${show ? 'eyeOff' : 'eye'} size=${20} /></button>
+  </span>`;
+}
+
 export const ICON_PATHS = {
+  eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 110 6 3 3 0 010-6z',
+  eyeOff: 'M3 3l18 18M10.6 5.1A10.6 10.6 0 0112 5c6.4 0 10 7 10 7a17 17 0 01-3.2 4.1M6.6 6.6C3.7 8.3 2 12 2 12s3.6 7 10 7c1.9 0 3.5-.6 4.9-1.4M9.9 9.9a3 3 0 004.2 4.2',
+  palette: 'M12 3a9 9 0 100 18c1.1 0 1.6-.8 1.6-1.6 0-.9-.7-1.3-.7-2.1 0-.9.7-1.6 1.6-1.6H17a4 4 0 004-4c0-4.9-4-8.7-9-8.7zM7.5 11.5a1 1 0 100-2 1 1 0 000 2zM10.5 7.5a1 1 0 100-2 1 1 0 000 2zM15 7.5a1 1 0 100-2 1 1 0 000 2z',
   user: 'M9 12a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6',
   userPlus: 'M9 12a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6',
   video: 'M12 2.5a7 7 0 110 14 7 7 0 010-14zM12 6.5a3 3 0 110 6 3 3 0 010-6zM7.5 21.5h9M12 16.5v5',
@@ -77,6 +91,7 @@ export const ICON_PATHS = {
   send: 'M4 12l16-8-6 16-3-7z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   close: 'M6 6l12 12M18 6L6 18',
+  game: 'M7 7h10a5 5 0 014.8 6.4l-1.1 3.8a2.5 2.5 0 01-4.3.9L14.5 16h-5l-1.9 2.1a2.5 2.5 0 01-4.3-.9l-1.1-3.8A5 5 0 017 7zM8 10v4M6 12h4M15.5 11h.01M17.5 13h.01',
   search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
   mic: 'M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4',
   slash: 'M3 3l18 18',

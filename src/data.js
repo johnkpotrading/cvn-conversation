@@ -65,14 +65,44 @@ export const GIFS = [
   { id: 'bye', label: 'Bye !', bg: 'linear-gradient(135deg, #64748b, #0ea5e9)' }
 ];
 
+// L'ordre compte (les messages enregistrent le numéro de la police) : on ajoute toujours à la fin
 export const FONTS = [
   { name: 'Segoe UI', css: '"Segoe UI", Tahoma, "Noto Sans", sans-serif' },
   { name: 'Comic Sans MS', css: '"Comic Sans MS", "Comic Neue", "Chalkboard SE", cursive' },
   { name: 'Georgia', css: 'Georgia, "Times New Roman", serif' },
   { name: 'Courier New', css: '"Courier New", Courier, monospace' },
   { name: 'Trebuchet MS', css: '"Trebuchet MS", "Noto Sans", sans-serif' },
-  { name: 'Verdana', css: 'Verdana, Geneva, sans-serif' }
+  { name: 'Verdana', css: 'Verdana, Geneva, sans-serif' },
+  { name: 'Pacifico', css: 'Pacifico, cursive' },
+  { name: 'Dancing Script', css: '"Dancing Script", cursive' },
+  { name: 'Lobster', css: 'Lobster, cursive' },
+  { name: 'Satisfy', css: 'Satisfy, cursive' },
+  { name: 'Caveat', css: 'Caveat, cursive' },
+  { name: 'Indie Flower', css: '"Indie Flower", cursive' },
+  { name: 'Permanent Marker', css: '"Permanent Marker", cursive' },
+  { name: 'Bangers', css: 'Bangers, Impact, sans-serif' },
+  { name: 'Righteous', css: 'Righteous, sans-serif' },
+  { name: 'Orbitron', css: 'Orbitron, sans-serif' },
+  { name: 'Pixel 8-bit', css: '"Press Start 2P", monospace', small: true },
+  { name: 'Machine à écrire', css: '"Special Elite", "Courier New", monospace' },
+  { name: 'Halloween', css: 'Creepster, cursive' }
 ];
+export const fontCss = (i) => (FONTS[i] || FONTS[0]).css;
+
+// Couleurs de l'application (en-têtes, fond d'écran, fenêtres). g = dégradé des en-têtes, bg = fond d'écran
+export const PALETTES = [
+  { id: 'vista', name: 'Vista (bleu & émeraude)', g: ['#0d5fae', '#0b7d9a', '#059669'], bg: ['#03203a', '#064663', '#03392d'] },
+  { id: 'ocean', name: 'Océan', g: ['#1e40af', '#0284c7', '#06b6d4'], bg: ['#071a3d', '#0b3a6b', '#06424f'] },
+  { id: 'emeraude', name: 'Émeraude', g: ['#065f46', '#059669', '#34d399'], bg: ['#022c22', '#064e3b', '#0a3d2e'] },
+  { id: 'rose', name: 'Rose bonbon', g: ['#be185d', '#db2777', '#f472b6'], bg: ['#3b0a24', '#6b1240', '#3d0f3a'] },
+  { id: 'violet', name: 'Galaxie', g: ['#4c1d95', '#7c3aed', '#c026d3'], bg: ['#160b33', '#2e1065', '#3b0a45'] },
+  { id: 'sunset', name: 'Coucher de soleil', g: ['#c2410c', '#ea580c', '#db2777'], bg: ['#3a1206', '#6b2410', '#4a0d2e'] },
+  { id: 'feu', name: 'Feu', g: ['#991b1b', '#dc2626', '#f59e0b'], bg: ['#2b0707', '#5a1010', '#3d2306'] },
+  { id: 'citron', name: 'Menthe citron', g: ['#15803d', '#65a30d', '#ca8a04'], bg: ['#0a2a14', '#1f3d0c', '#3a2e05'] },
+  { id: 'graphite', name: 'Graphite', g: ['#1f2937', '#374151', '#64748b'], bg: ['#0b0f16', '#1a222e', '#10151c'] },
+  { id: 'arcenciel', name: 'Arc-en-ciel', g: ['#7c3aed', '#2563eb', '#059669', '#ca8a04', '#dc2626'], bg: ['#1a0b33', '#0b2a4a', '#3a0d0d'] }
+];
+
 
 export const COLORS = [
   { hex: '#13283a', label: 'Noir' }, { hex: '#1d6fd6', label: 'Bleu' }, { hex: '#059669', label: 'Émeraude' }, { hex: '#db2777', label: 'Rose' },
@@ -123,8 +153,12 @@ export function isOnline(p) {
   return Date.now() - Date.parse(p.last_seen || 0) < ONLINE_WINDOW_MS;
 }
 export function shownStatus(p) { return isOnline(p) ? p.status : 'offline'; }
-export function statusColor(p) { const s = shownStatus(p); return s === 'offline' ? '#b8c2cc' : STATUSES[s].color; }
-export function statusLabel(p) { const s = shownStatus(p); return s === 'offline' ? 'Hors ligne' : STATUSES[s].label; }
+// Statut personnalisé (« Parti manger », « Au téléphone »…) : un texte et une couleur choisis par la personne
+export const hasCustom = (p) => !!(p?.status_text && p.status !== 'invisible');
+export function statusColor(p) { const s = shownStatus(p); if (s === 'offline') return '#b8c2cc'; return hasCustom(p) && /^#[0-9a-f]{6}$/i.test(p.status_color || '') ? p.status_color : STATUSES[s].color; }
+export function statusLabel(p) { const s = shownStatus(p); if (s === 'offline') return 'Hors ligne'; return hasCustom(p) ? p.status_text : STATUSES[s].label; }
+export const CUSTOM_PRESETS = ['Parti manger 🍔', 'Au téléphone 📞', 'De retour dans 5 min ⏳', 'En train de jouer 🎮', 'Au boulot 💼', 'Sous la douche 🚿', 'Dodo bientôt 😴', 'Ne pas déranger ⛔'];
+export const STATUS_COLORS = ['#10b981', '#dc2626', '#f59e0b', '#1d6fd6', '#7c3aed', '#db2777', '#0891b2', '#64748b'];
 
 export function fmtSize(n) {
   if (n < 1024) return n + ' o';

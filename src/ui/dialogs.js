@@ -1,6 +1,6 @@
 import { useState, useRef } from 'preact/hooks';
-import { html, Modal, Avatar, Pseudo, Switch, Icon, Dot } from './common.js';
-import { STATUSES } from '../data.js';
+import { html, Modal, Avatar, Pseudo, Switch, Icon, Dot, PasswordInput } from './common.js';
+import { STATUSES, PALETTES, CUSTOM_PRESETS, STATUS_COLORS } from '../data.js';
 import { graphemes } from '../pseudo-tools.js';
 import { PseudoEditor } from './pseudo-editor.js';
 
@@ -40,19 +40,47 @@ export function AddContact({ api, onClose, toast }) {
 }
 
 // ---------- Mon profil ----------
+// Statut personnalisé : texte libre + couleur de la pastille + disponibilité réelle
+export function CustomStatusEditor({ value, onChange }) {
+  const v = value;
+  return html`<div class="cst">
+    <label class="field"><span>Mon statut <small>(${[...v.text].length}/40)</small></span>
+      <input value=${v.text} maxlength="40" placeholder="Parti manger 🍔" onInput=${(e) => onChange({ ...v, text: e.target.value })} /></label>
+    <div class="cst-presets">${CUSTOM_PRESETS.map((t) => html`<button type="button" class="chip" onClick=${() => onChange({ ...v, text: t })}>${t}</button>`)}</div>
+    <div class="pop-title">Couleur de la pastille</div>
+    <div class="swatches">${STATUS_COLORS.map((c) => html`<button type="button" class=${'sw round' + (v.color === c ? ' sel' : '')} style=${{ background: c }} aria-label=${'Couleur ' + c} onClick=${() => onChange({ ...v, color: c })}></button>`)}
+      <label class="pe-picker small-pick" title="Autre couleur"><input type="color" value=${v.color} onInput=${(e) => onChange({ ...v, color: e.target.value })} /></label></div>
+    <label class="field row"><span>Je suis</span><select value=${v.base} onChange=${(e) => onChange({ ...v, base: e.target.value })}>
+      <option value="online">Disponible</option><option value="busy">Occupé</option><option value="away">Absent</option></select></label>
+  </div>`;
+}
+
+export function CustomStatusDialog({ me, onClose, onSave }) {
+  const [v, setV] = useState({ text: me.status_text || '', color: me.status_color || '#7c3aed', base: me.status === 'invisible' ? 'online' : me.status || 'online' });
+  const ok = v.text.trim().length > 0;
+  return html`<${Modal} title="Statut personnalisé" onClose=${onClose}>
+    <div class="dlg">
+      <div class="preview-card"><${Dot} color=${v.color} /><div><b>${me.pseudo}</b> <span class="st-tag">(${v.text.trim() || '…'})</span></div></div>
+      <${CustomStatusEditor} value=${v} onChange=${setV} />
+      <div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button><button class="btn-green" disabled=${!ok} onClick=${() => onSave(v)}>Utiliser ce statut</button></div>
+    </div>
+  <//>`;
+}
+
 export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) {
   const [pv, setPv] = useState(() => {
     const g = graphemes(me.pseudo);
-    return { text: me.pseudo, colors: g.map((_, i) => me.pseudo_colors?.[i] || '#1d6fd6'), fx: g.map((_, i) => me.pseudo_fx?.[i] || '') };
+    return { text: me.pseudo, colors: g.map((_, i) => me.pseudo_colors?.[i] || '#1d6fd6'), fx: g.map((_, i) => me.pseudo_fx?.[i] || ''), font: me.pseudo_font || 0 };
   });
   const [psm, setPsm] = useState(me.psm || '');
   const [music, setMusic] = useState(me.music || '');
   const [lbUser, setLbUser] = useState(me.listenbrainz_user || '');
-  const [status, setStatus] = useState(me.status);
+  const [status, setStatus] = useState(me.status_text && me.status !== 'invisible' ? 'custom' : me.status);
+  const [cst, setCst] = useState({ text: me.status_text || '', color: me.status_color || '#7c3aed', base: me.status === 'invisible' ? 'online' : me.status || 'online' });
   const [avatar, setAvatar] = useState(me.avatar_url);
   const [busy, setBusy] = useState(false);
   const fileIn = useRef();
-  const preview = { pseudo: pv.text, pseudo_colors: pv.colors, pseudo_fx: pv.fx };
+  const preview = { pseudo: pv.text, pseudo_colors: pv.colors, pseudo_fx: pv.fx, pseudo_font: pv.font };
 
   const upload = async (e) => {
     const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
@@ -66,7 +94,9 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
     setBusy(true);
     try {
       const n = graphemes(pv.text).length;
-      const patch = { pseudo: pv.text, pseudo_colors: pv.colors.slice(0, n), psm: psm.slice(0, 60), status };
+      if (status === 'custom' && !cst.text.trim()) { setBusy(false); return toast('Écris ton statut personnalisé.', 'err'); }
+      const patch = { pseudo: pv.text, pseudo_colors: pv.colors.slice(0, n), psm: psm.slice(0, 60),
+        ...(status === 'custom' ? { status: cst.base, status_text: cst.text.trim().slice(0, 40), status_color: cst.color } : { status, ...(me.status_text ? { status_text: '' } : {}) }) };
       // ListenBrainz : on accepte le pseudo seul ou le lien du profil (listenbrainz.org/user/pseudo)
       let lb = lbUser.trim().replace(/^.*listenbrainz\.org\/user\//i, '').replace(/[/?#].*$/, '');
       try { lb = decodeURIComponent(lb); } catch { /* garde tel quel */ }
@@ -76,6 +106,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
       if (lb) { if (!me.listenbrainz_user) patch.music = ''; }
       else if (me.listenbrainz_user) patch.music = '';
       else patch.music = music.slice(0, 160);
+      if ((pv.font || 0) !== (me.pseudo_font || 0)) patch.pseudo_font = pv.font || 0;
       const fx = pv.fx.slice(0, n);
       if (fx.some(Boolean)) patch.pseudo_fx = fx;
       else if ((me.pseudo_fx || []).some(Boolean)) patch.pseudo_fx = [];
@@ -93,10 +124,12 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
         <input ref=${fileIn} type="file" accept="image/*" hidden onChange=${upload} />
         <div class="pop-title">Mon statut</div>
         ${Object.entries(STATUSES).map(([k, v]) => html`<button class=${'status-btn' + (status === k ? ' sel' : '')} onClick=${() => setStatus(k)}><${Dot} color=${v.color} />${v.label}</button>`)}
+        <button class=${'status-btn' + (status === 'custom' ? ' sel' : '')} onClick=${() => setStatus('custom')}><${Dot} color=${cst.color} />${status === 'custom' && cst.text.trim() ? cst.text : '✏️ Personnalisé…'}</button>
+        ${status === 'custom' ? html`<${CustomStatusEditor} value=${cst} onChange=${setCst} />` : null}
       </div>
       <div class="pmain">
         <div class="pop-title">Aperçu chez tes amis</div>
-        <div class="preview-card"><${Dot} color=${STATUSES[status].color} /><div><${Pseudo} p=${preview} cls="big" /><div class="psm">${music ? '♪ ' + music : psm}</div></div></div>
+        <div class="preview-card"><${Dot} color=${status === 'custom' ? cst.color : STATUSES[status].color} /><div><${Pseudo} p=${preview} cls="big" /><div class="psm">${music ? '♪ ' + music : psm}</div></div></div>
         <${PseudoEditor} value=${pv} onChange=${setPv} />
         <label class="field"><span>Message perso <small>(${psm.length}/60)</small></span><input value=${psm} maxlength="60" onInput=${(e) => setPsm(e.target.value)} placeholder="Halo CE ce soir, qui est chaud ?" /></label>
         <label class="field"><span>Ma musique en direct avec ListenBrainz <small>(Spotify, Deezer, lecteur du téléphone…)</small></span><input value=${lbUser} maxlength="120" onInput=${(e) => setLbUser(e.target.value)} placeholder="Ton pseudo ListenBrainz (laisser vide pour écrire à la main)" autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
@@ -109,7 +142,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
 }
 
 // ---------- Réglages ----------
-export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged, push = {}, pushReady, isNative, overlayOk, onPushOn, onPushOff, onOverlay, onNotifSettings, onTestWizz, musicAccess, onNowPlaying, onMusicAccess }) {
+export function SettingsDialog({ api, me, settings, setSettings, contacts, onClose, onUnblock, onLogout, toast, onAskNotify, canNotify, onMeChanged, push = {}, pushReady, isNative, overlayOk, onPushOn, onPushOff, onOverlay, onNotifSettings, onTestWizz, musicAccess, onNowPlaying, onMusicAccess, onPreviewSound }) {
   const [sec, setSec] = useState('gen');
   const [pw, setPw] = useState('');
   const s = settings;
@@ -124,7 +157,7 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = 'mes-donnees-cvn.json'; a.click();
   };
-  const SECS = [['gen', 'Général'], ['wizz', 'Wizz et alertes'], ['sons', 'Sons'], ['priv', 'Confidentialité'], ['compte', 'Compte']];
+  const SECS = [['gen', 'Général'], ['look', 'Apparence'], ['wizz', 'Wizz et alertes'], ['sons', 'Sons'], ['priv', 'Confidentialité'], ['compte', 'Compte']];
   return html`<${Modal} title="Réglages" onClose=${onClose} wide>
     <div class="settings">
       <nav>${SECS.map(([k, n]) => html`<button class=${sec === k ? 'on' : ''} onClick=${() => setSec(k)}>${n}</button>`)}</nav>
@@ -157,14 +190,28 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
         ${sec === 'sons' ? html`<h3>Sons</h3>
           ${tog('sound', 'Activer les sons', 'Coupe tous les sons de CVN d’un coup.')}
           ${row('Volume', '', html`<input type="range" min="0" max="100" value=${s.volume} onInput=${(e) => set('volume', +e.target.value)} aria-label="Volume" />`)}
-          ${row('Son des nouveaux messages', '', html`<select value=${s.msgSound} onChange=${(e) => set('msgSound', e.target.value)}><option value="message">Ding classique</option><option value="bulle">Bulle</option><option value="clochette">Clochette</option><option value="aucun">Aucun</option></select>`)}` : null}
+          ${row('Style des sons', 'CVN Rétro : nos sons façon MSN, recréés et remixés. Synthé doux : petits bips discrets.', html`<select value=${s.soundPack || 'retro'} onChange=${(e) => set('soundPack', e.target.value)} aria-label="Style des sons"><option value="retro">CVN Rétro (façon MSN)</option><option value="synthe">Synthé doux</option></select>`)}
+          ${row('Écouter', '', html`<span class="inline">${[['message', 'Message'], ['online', 'Connexion'], ['wizz', 'Wizz'], ['call', 'Appel']].map(([k, n]) => html`<button class="btn sm" onClick=${() => onPreviewSound?.(k)}>▶ ${n}</button>`)}</span>`)}
+          ${row('Son des nouveaux messages', '', html`<select value=${s.msgSound} onChange=${(e) => set('msgSound', e.target.value)}><option value="message">Son CVN (selon le style)</option><option value="bulle">Bulle</option><option value="clochette">Clochette</option><option value="aucun">Aucun</option></select>`)}` : null}
         ${sec === 'gen' ? html`<h3>Général</h3>
-          ${row('Thème', 'Clair, sombre, ou comme ton appareil.', html`<select value=${s.theme} onChange=${(e) => set('theme', e.target.value)} aria-label="Thème"><option value="auto">Automatique</option><option value="clair">Clair</option><option value="sombre">Sombre</option></select>`)}
           <p class="small">♪ Pour afficher automatiquement ce que tu écoutes (Spotify, Deezer, lecteur du téléphone) : Mon profil → « Ma musique en direct avec ListenBrainz ».</p>
           ${row('Appels webcam', 'Mode MSN : deux petits carrés (ton ami en haut à droite, toi en bas à droite), la conversation reste visible. Plein écran : comme les applis d\u2019appel vidéo actuelles.',
             html`<select value=${s.callMode || 'msn'} onChange=${(e) => set('callMode', e.target.value)} aria-label="Mode des appels webcam"><option value="msn">Mode MSN (petits carrés)</option><option value="full">Plein écran</option></select>`)}
           ${tog('enterSends', 'Entrée envoie le message', 'Maj + Entrée pour aller à la ligne.')}
           ${tog('showTyping', 'Montrer quand j’écris', 'Tes amis voient « est en train d’écrire… ».')}` : null}
+        ${sec === 'look' ? html`<h3>Apparence</h3>
+          ${row('Thème', 'Clair, sombre, ou comme ton appareil.', html`<select value=${s.theme} onChange=${(e) => set('theme', e.target.value)} aria-label="Thème"><option value="auto">Automatique</option><option value="clair">Clair</option><option value="sombre">Sombre</option></select>`)}
+          <div class="pop-title" style="margin-top:12px">Couleurs de CVN</div>
+          <div class="pal-grid">
+            ${PALETTES.map((pl) => html`<button class=${'pal' + ((s.palette || 'vista') === pl.id ? ' sel' : '')} onClick=${() => set('palette', pl.id)} aria-pressed=${(s.palette || 'vista') === pl.id}>
+              <span class="pal-sw" style=${{ background: `linear-gradient(135deg, ${pl.g.join(',')})` }}></span><span>${pl.name}</span></button>`)}
+            <button class=${'pal' + (s.palette === 'perso' ? ' sel' : '')} onClick=${() => set('palette', 'perso')} aria-pressed=${s.palette === 'perso'}>
+              <span class="pal-sw" style=${{ background: `linear-gradient(135deg, ${(s.customPal || ['#ff3399', '#7c3aed', '#0ea5e9']).join(',')})` }}></span><span>Mes couleurs</span></button>
+          </div>
+          ${s.palette === 'perso' ? html`<div class="pe-row wrap" style="margin-top:8px">
+            ${[0, 1, 2].map((i) => html`<label class="pe-picker"><input type="color" value=${(s.customPal || ['#ff3399', '#7c3aed', '#0ea5e9'])[i]} onInput=${(e) => { const c = [...(s.customPal || ['#ff3399', '#7c3aed', '#0ea5e9'])]; c[i] = e.target.value; set('customPal', c); }} /><span>${['Début', 'Milieu', 'Fin'][i]}</span></label>`)}
+          </div>` : null}
+          <p class="small">Les couleurs changent les en-têtes, le fond d'écran et les fenêtres. Elles ne sont visibles que par toi.</p>` : null}
         ${sec === 'priv' ? html`<h3>Confidentialité et sécurité</h3>
           <p class="small">Personne ne peut t'écrire sans que tu aies accepté sa demande. Pour signaler quelqu'un, ouvre la conversation puis « … » › Signaler un abus.</p>
           <div class="pop-title">Contacts bloqués (${blocked.length})</div>
@@ -172,10 +219,11 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
         ${sec === 'compte' ? html`<h3>Mon compte</h3>
           ${row('Adresse e-mail', me.email || '', null)}
           <div class="set-row"><div><b>Nouveau mot de passe</b><span>6 caractères minimum.</span></div>
-            <span class="inline"><input type="password" value=${pw} onInput=${(e) => setPw(e.target.value)} aria-label="Nouveau mot de passe" autocomplete="new-password" />
+            <span class="inline"><${PasswordInput} value=${pw} onInput=${(e) => setPw(e.target.value)} aria-label="Nouveau mot de passe" autocomplete="new-password" />
             <button class="btn" onClick=${async () => { if (pw.length < 6) return toast('6 caractères minimum.', 'err'); try { await api.updatePassword(pw); setPw(''); toast('Mot de passe changé.'); } catch (e) { toast(e.message, 'err'); } }}>Changer</button></span></div>
           ${row('Mes données', 'Télécharge ton profil, tes contacts et tes conversations.', html`<button class="btn" onClick=${exportData}>Télécharger</button>`)}
-          ${row('Déconnexion', '', html`<button class="btn" onClick=${onLogout}>Me déconnecter</button>`)}` : null}
+` : null}
+        <div class="logout-zone"><button class="btn-red logout-btn" onClick=${() => { if (window.confirm('Te déconnecter de CVN ?')) onLogout(); }}><${Icon} name="logout" size=${18} color="#fff" /> Se déconnecter</button></div>
       </div>
     </div>
   <//>`;

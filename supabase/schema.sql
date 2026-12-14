@@ -9,11 +9,14 @@ create table if not exists public.profiles (
   id            uuid primary key references auth.users(id) on delete cascade,
   pseudo        text not null check (char_length(pseudo) between 1 and 100),
   pseudo_fx     jsonb not null default '[]'::jsonb,
+  pseudo_font   smallint not null default 0 check (pseudo_font between 0 and 63),
   pseudo_colors jsonb not null default '[]'::jsonb,
   psm           text not null default '' check (char_length(psm) <= 60),
   music         text not null default '' check (char_length(music) <= 160),
   listenbrainz_user text check (listenbrainz_user is null or listenbrainz_user ~ '^[A-Za-z0-9_. -]{1,64}$'),
   status        text not null default 'online' check (status in ('online','busy','away','invisible')),
+  status_text   text not null default '' check (char_length(status_text) <= 40),
+  status_color  text check (status_color is null or status_color ~ '^#[0-9a-fA-F]{6}$'),
   avatar_url    text,
   accept_wizz   boolean not null default true,
   last_seen     timestamptz not null default now(),
@@ -158,7 +161,7 @@ create table if not exists public.signals (
   id         bigint generated always as identity primary key,
   sender     uuid not null references public.profiles(id) on delete cascade,
   recipient  uuid not null references public.profiles(id) on delete cascade,
-  kind       text not null check (kind in ('typing','call-offer','call-answer','call-ice','call-end','call-decline')),
+  kind       text not null check (kind in ('typing','call-offer','call-answer','call-ice','call-end','call-decline','game')),
   payload    jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );

@@ -3,15 +3,16 @@ import { html, Logo, Pseudo } from './ui/common.js';
 import { AuthScreen } from './ui/auth.js';
 import { ContactsPanel } from './ui/contacts.js';
 import { ChatPanel } from './ui/chat.js';
-import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog, OverlayDialog } from './ui/dialogs.js';
+import { AddContact, ProfileDialog, SettingsDialog, ReportDialog, ConfirmDialog, OverlayDialog, CustomStatusDialog } from './ui/dialogs.js';
 import { CallView, CallMini } from './ui/callview.js';
 import { CallManager } from './call.js';
+import { GAMES, LOGIC } from './games.js';
 import { play, vibrateWizz, notify, askNotify, canNotify, unlockAudio } from './effects.js';
-import { isOnline } from './data.js';
+import { isOnline, PALETTES } from './data.js';
 import { App as CapApp } from '@capacitor/app';
 import { isNative, Cvn, pushConfigured, pushStatus, enablePush, disablePush, syncNativePrefs, canDrawOverlays } from './push.js';
 
-const DEFAULT_SETTINGS = { theme: 'auto', nowPlaying: false, callMode: 'msn', push: true, wizzPopup: true, pushMessages: true, vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', enterSends: true, showTyping: true };
+const DEFAULT_SETTINGS = { theme: 'auto', nowPlaying: false, callMode: 'msn', push: true, wizzPopup: true, pushMessages: true, vibrate: true, openOnWizz: true, notifyOnline: true, sound: true, volume: 70, msgSound: 'message', soundPack: 'retro', palette: 'vista', enterSends: true, showTyping: true };
 const loadSettings = () => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('cvn_settings') || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; } };
 
 export function App({ api, cfg }) {
@@ -48,9 +49,103 @@ export function App({ api, cfg }) {
   if (root.dataset.theme !== (dark ? 'dark' : 'light')) {
     root.dataset.theme = dark ? 'dark' : 'light';
     root.style.colorScheme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#06121c' : '#0b5fa5');
+  }
+  // Couleurs de l'application (dégradés), appliquées en variables CSS
+  const pal = settings.palette === 'perso'
+    ? { g: settings.customPal || ['#ff3399', '#7c3aed', '#0ea5e9'] }
+    : PALETTES.find((x) => x.id === settings.palette) || PALETTES[0];
+  const palKey = JSON.stringify([pal.g, pal.bg, dark]);
+  if (root.dataset.pal !== palKey) {
+    root.dataset.pal = palKey;
+    const g = pal.g;
+    const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f)); return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''); };
+    const bg = pal.bg || [shade(g[0], 0.22), shade(g[Math.floor(g.length / 2)], 0.35), shade(g[g.length - 1], 0.22)];
+    const st = root.style;
+    st.setProperty('--hdr', `linear-gradient(160deg, ${g.map((c, i) => `${c} ${Math.round((i / (g.length - 1)) * 100)}%`).join(', ')})`);
+    st.setProperty('--c1', g[0]);
+    st.setProperty('--c2', g[g.length - 1]);
+    st.setProperty('--bgimg', `radial-gradient(ellipse at 15% 95%, ${g[g.length - 1]}73, transparent 50%), radial-gradient(ellipse at 85% 5%, ${g[0]}80, transparent 55%), linear-gradient(160deg, ${bg[0]} 0%, ${bg[1]} 50%, ${bg[2]} 100%)`);
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#06121c' : g[0]);
   }
   const toggleTheme = () => setSettings({ ...settings, theme: dark ? 'clair' : 'sombre' });
+
+  // ---------- Jeux (une partie par ami, échangée par signaux) ----------
+  const [games, setGamesRaw] = useState({});
+  const gamesRef = useRef({});
+  const gameKey = () => 'cvn_games_' + (R.current.me?.id || '');
+  const setGames = (fn) => {
+    setGamesRaw((g) => {
+      const n = typeof fn === 'function' ? fn(g) : fn;
+      gamesRef.current = n;
+      try { localStorage.setItem(gameKey(), JSON.stringify(n)); } catch (e) {}
+      return n;
+    });
+  };
+  const gameSend = (peer, payload) => api.sendSignal(peer, 'game', payload).catch((e) => toast('Jeu : ' + e.message, 'err'));
+  const putGame = (peer, g) => setGames((all) => { const n = { ...all }; if (g) n[peer] = g; else delete n[peer]; return n; });
+  const startGame = (peer, type) => {
+    const cur = gamesRef.current[peer];
+    if (cur && cur.status === 'active' && cur.s && cur.s.winner === null && !window.confirm('Une partie est déjà en cours avec cet ami. La remplacer ?')) return;
+    if (cur && cur.status === 'active') gameSend(peer, { op: 'quit', gid: cur.gid });
+    const g = { gid: (crypto.randomUUID?.() || String(Math.random()).slice(2)), type, peer, me: 0, status: 'inviting', v: 1, s: LOGIC[type].init() };
+    putGame(peer, g);
+    gameSend(peer, { op: 'invite', gid: g.gid, type, v: g.v, s: g.s });
+  };
+  const gameHandlersFor = (peer) => {
+    const g = games[peer];
+    if (!g) return {};
+    const pushState = (s) => { const n = { ...g, s, v: g.v + 1, status: 'active' }; putGame(peer, n); gameSend(peer, { op: 'state', gid: g.gid, type: g.type, v: n.v, s }); };
+    return {
+      onState: pushState,
+      onAccept: () => { putGame(peer, { ...g, status: 'active' }); gameSend(peer, { op: 'accept', gid: g.gid }); },
+      onDecline: () => { putGame(peer, null); gameSend(peer, { op: 'decline', gid: g.gid }); },
+      onRematch: () => pushState(LOGIC[g.type].init(g.s)),
+      onResign: () => { if (window.confirm('Abandonner la partie ?')) pushState(LOGIC[g.type].resign(g.s, g.me)); },
+      onClose: () => {
+        const playing = g.status === 'active' && g.s && g.s.winner === null;
+        if (playing && !window.confirm('Quitter la partie en cours ?')) return;
+        if (g.status === 'inviting' || g.status === 'active') gameSend(peer, { op: 'quit', gid: g.gid });
+        putGame(peer, null);
+      }
+    };
+  };
+  const onGameSignal = (from, p) => {
+    if (!p || !p.op) return;
+    const g = gamesRef.current[from];
+    const contact = R.current.contacts.find((x) => x.id === from);
+    if (p.op === 'invite') {
+      if (!GAMES[p.type] || !LOGIC[p.type]) return;
+      putGame(from, { gid: p.gid, type: p.type, peer: from, me: 1, status: 'invited', v: p.v || 1, s: p.s });
+      play('online', R.current.settings);
+      if (R.current.active !== from) {
+        toast(html`<${Pseudo} p=${contact || { pseudo: 'Un ami' }} /> t'invite à jouer au ${GAMES[p.type].name} !`, 'online', () => openChat(from));
+        setUnread((u) => ({ ...u, [from]: (u[from] || 0) + 1 }));
+      }
+      notify((contact?.pseudo || 'CVN') + ' t’invite à jouer', GAMES[p.type].name, () => openChat(from));
+      return;
+    }
+    if (!g || g.gid !== p.gid) { if (p.op === 'sync' || p.op === 'state') gameSend(from, { op: 'gone', gid: p.gid }); return; }
+    if (p.op === 'accept') putGame(from, { ...g, status: 'active' });
+    else if (p.op === 'decline') putGame(from, { ...g, status: 'declined' });
+    else if (p.op === 'quit' || p.op === 'gone') { if (g.status === 'invited') putGame(from, null); else putGame(from, { ...g, status: 'left' }); }
+    else if (p.op === 'state') {
+      // À version égale (deux coups en même temps), l'état de celui qui a invité fait foi
+      if ((p.v || 0) > g.v || ((p.v || 0) === g.v && g.me === 1 && JSON.stringify(p.s) !== JSON.stringify(g.s))) {
+        putGame(from, { ...g, s: p.s, v: p.v, status: 'active' });
+        if (p.s && p.s.turn === g.me && p.s.winner === null && R.current.active !== from) toast(html`<${Pseudo} p=${contact || { pseudo: 'Ton ami' }} /> a joué : à toi !`, 'online', () => openChat(from));
+      } else if ((p.v || 0) < g.v) gameSend(from, { op: 'state', gid: g.gid, type: g.type, v: g.v, s: g.s });
+    } else if (p.op === 'sync') {
+      if ((p.v || 0) < g.v) gameSend(from, { op: 'state', gid: g.gid, type: g.type, v: g.v, s: g.s });
+    }
+  };
+  useEffect(() => {
+    if (phase !== 'app' || !me?.id) return;
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('cvn_games_' + me.id) || '{}') || {}; } catch (e) {}
+    gamesRef.current = saved; setGamesRaw(saved);
+    // Resynchronise les parties en cours (un coup a pu arriver pendant que l'app était fermée)
+    Object.values(saved).forEach((g) => { if (g.status === 'active' || g.status === 'inviting') api.sendSignal(g.peer, 'game', { op: 'sync', gid: g.gid, v: g.v }).catch(() => {}); });
+  }, [phase, me?.id]);
 
   const R = useRef({});
   R.current = { me, contacts, active, settings, msgs, modal, call };
@@ -131,6 +226,7 @@ export function App({ api, cfg }) {
     };
     const onSignal = (s) => {
       if (s.kind === 'typing') setTyping((t) => ({ ...t, [s.sender]: Date.now() }));
+      else if (s.kind === 'game') onGameSignal(s.sender, s.payload);
       else {
         if (s.kind === 'call-offer') play('call', R.current.settings);
         mgr.current.onSignal(s);
@@ -312,7 +408,14 @@ export function App({ api, cfg }) {
     if (!isOnline(c)) toast('Ton ami semble hors ligne, il ne recevra peut-être pas l’appel.');
     mgr.current.start(active, video);
   };
-  const setStatus = async (status) => { try { await api.updateProfile({ status }); setMe({ ...me, status }); } catch (e) { toast(e.message, 'err'); } };
+  const setStatus = async (status) => {
+    const patch = { status, ...(me.status_text ? { status_text: '' } : {}) };
+    try { await api.updateProfile(patch); setMe({ ...me, ...patch }); } catch (e) { toast(e.message, 'err'); }
+  };
+  const saveCustomStatus = async (v) => {
+    const patch = { status: v.base, status_text: v.text.trim().slice(0, 40), status_color: v.color };
+    try { await api.updateProfile(patch); setMe({ ...me, ...patch }); setModal(null); toast('Statut mis à jour.'); } catch (e) { toast(e.message, 'err'); }
+  };
   const respond = async (id, ok) => { try { await api.respondContact(id, ok); await refreshContacts(); if (ok) toast('Vous êtes maintenant amis !'); } catch (e) { toast(e.message, 'err'); } };
   const logout = async () => { mgr.current.hangUp(); await disablePush(api).catch(() => {}); await api.signOut(); setModal(null); setPhase('auth'); setMe(null); setContacts([]); setMsgs({}); setActive(null); loaded.current.clear(); };
 
@@ -340,11 +443,12 @@ export function App({ api, cfg }) {
     ${!netOk ? html`<div class="demo-bar warn">Connexion au serveur perdue… reconnexion en cours.</div>` : null}
     <div class="panes">
       <${ContactsPanel} me=${me} contacts=${contacts} active=${active} unread=${unread}
-        onOpen=${openChat} onStatus=${setStatus} onRespond=${respond}
+        onOpen=${openChat} onStatus=${setStatus} onCustomStatus=${() => setModal({ t: 'status' })} onRespond=${respond}
         onAdd=${() => setModal({ t: 'add' })} onProfile=${() => setModal({ t: 'profile' })} onSettings=${() => setModal({ t: 'settings' })} onLogout=${logout}
         dark=${dark} onToggleTheme=${toggleTheme} />
       ${c ? html`<${ChatPanel} key=${c.id} api=${api} me=${me} c=${c} messages=${msgs[c.id] || []} typing=${typing[c.id] && Date.now() - typing[c.id] < 6000}
           settings=${settings} shake=${shake} wink=${wink} dockCall=${dockCall} mgr=${mgr.current} onToggleCallFull=${() => setCallFull(true)}
+          game=${games[c.id]} gameHandlers=${gameHandlersFor(c.id)} onStartGame=${(k) => startGame(c.id, k)}
           onSend=${onSend} onWizz=${onWizz} onWink=${onWink} onGif=${onGif} onFile=${onFile} onTyping=${onTyping} onCall=${onCall}
           onBack=${back} onClose=${back}
           onReport=${() => setModal({ t: 'report', c })}
@@ -357,7 +461,8 @@ export function App({ api, cfg }) {
     ${modal?.t === 'profile' ? html`<${ProfileDialog} api=${api} me=${me} toast=${toast} nowPlaying=${false} onSaved=${refreshMe} onClose=${() => setModal(null)} />` : null}
     ${modal?.t === 'overlay' ? html`<${OverlayDialog} onClose=${() => setModal(null)} onAllow=${() => { Cvn.openOverlaySettings().catch(() => {}); setModal(null); }}
         onSimple=${() => { setSettings({ ...settings, wizzPopup: false }); setModal(null); }} />` : null}
-    ${modal?.t === 'settings' ? html`<${SettingsDialog} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}
+    ${modal?.t === 'status' ? html`<${CustomStatusDialog} me=${me} onClose=${() => setModal(null)} onSave=${saveCustomStatus} />` : null}
+    ${modal?.t === 'settings' ? html`<${SettingsDialog} onPreviewSound=${(k) => { unlockAudio(); play(k, { ...settings, sound: true }); }} api=${api} me=${me} contacts=${contacts} settings=${settings} setSettings=${setSettings} toast=${toast}
         push=${push} pushReady=${pushConfigured(cfg)} isNative=${isNative} overlayOk=${overlayOk}
         onPushOn=${() => { setSettings({ ...settings, push: true }); turnOnPush(false); }} onPushOff=${() => { setSettings({ ...settings, push: false }); turnOffPush(); }}
         onOverlay=${() => Cvn.openOverlaySettings().catch(() => {})} onNotifSettings=${() => Cvn.openNotificationSettings().catch(() => {})}

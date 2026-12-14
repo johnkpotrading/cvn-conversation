@@ -1,12 +1,11 @@
 import { useState } from 'preact/hooks';
 import { html, Avatar, Pseudo, Dot, Icon, Logo, Win } from './common.js';
-import { STATUSES, isOnline } from '../data.js';
+import { STATUSES, isOnline, hasCustom, statusLabel } from '../data.js';
 
-export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, onRespond, onAdd, onProfile, onSettings, onLogout, dark, onToggleTheme }) {
+export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, onCustomStatus, onRespond, onAdd, onProfile, onSettings }) {
   const [q, setQ] = useState('');
   const [openOn, setOpenOn] = useState(true);
   const [openOff, setOpenOff] = useState(true);
-  const [menu, setMenu] = useState(false);
   const match = (c) => !q || c.pseudo.toLowerCase().includes(q.toLowerCase());
   const friends = contacts.filter((c) => c.state === 'accepted' && match(c));
   const online = friends.filter(isOnline).sort((a, b) => a.pseudo.localeCompare(b.pseudo));
@@ -18,7 +17,7 @@ export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, 
     <button class=${'contact' + (active === c.id ? ' active' : '') + (on ? '' : ' off')} onClick=${() => onOpen(c.id)}>
       <span class="contact-av"><${Avatar} p=${c} size=${36} /><${Dot} p=${c} /></span>
       <span class="contact-txt">
-        <${Pseudo} p=${c} />
+        <span class="name-line"><${Pseudo} p=${c} />${on && (hasCustom(c) || c.status !== 'online') ? html`<span class="st-tag">(${statusLabel(c)})</span>` : null}</span>
         <span class="psm">${c.music ? '♪ ' + c.music : c.psm}</span>
       </span>
       ${unread[c.id] ? html`<span class="badge" aria-label=${unread[c.id] + ' nouveaux messages'}>${unread[c.id]}</span>` : null}
@@ -31,23 +30,17 @@ export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, 
       <div class="me-txt">
         <button class="me-name" onClick=${onProfile} title="Modifier mon profil"><${Pseudo} p=${me} /></button>
         <div class="status-pick">
-          <${Dot} color=${STATUSES[me.status]?.color} />
+          <${Dot} color=${hasCustom(me) && me.status_color ? me.status_color : STATUSES[me.status]?.color} />
           <label class="sr" for="my-status">Mon statut</label>
-          <select id="my-status" value=${me.status} onChange=${(e) => onStatus(e.target.value)}>
+          <select id="my-status" value=${hasCustom(me) ? 'custom' : me.status} onChange=${(e) => { const v = e.target.value; if (v === 'edit') { e.target.value = hasCustom(me) ? 'custom' : me.status; onCustomStatus(); } else if (v !== 'custom') onStatus(v); }}>
             ${Object.entries(STATUSES).map(([k, v]) => html`<option value=${k}>${v.label}</option>`)}
+            ${hasCustom(me) ? html`<option value="custom">${me.status_text}</option>` : null}
+            <option value="edit">✏️ Personnalisé…</option>
           </select>
         </div>
         <button class="me-psm" onClick=${onProfile}>${me.music ? '♪ ' + me.music : me.psm || 'Écris ton message perso…'}</button>
       </div>
-      <div class="me-menu">
-        <button class="icon-btn" aria-label="Menu" aria-expanded=${menu} onClick=${() => setMenu(!menu)}><${Icon} name="more" size=${22} width=${3} /></button>
-        ${menu ? html`<div class="menu" onClick=${() => setMenu(false)}>
-          <button onClick=${onProfile}><${Icon} name="user" size=${16} /> Mon profil</button>
-          <button onClick=${onSettings}><${Icon} name="gear" size=${16} /> Réglages</button>
-          <button onClick=${onToggleTheme}><${Icon} name=${dark ? 'sun' : 'moon'} size=${16} /> ${dark ? 'Thème clair' : 'Thème sombre'}</button>
-          <button onClick=${onLogout}><${Icon} name="logout" size=${16} /> Me déconnecter</button>
-        </div>` : null}
-      </div>
+      <div class="me-logo" title="CVN Conversation"><${Logo} size=${40} /></div>
     </div>
     <div class="search">
       <${Icon} name="search" size=${16} color="#5f7486" />
@@ -75,9 +68,10 @@ export function ContactsPanel({ me, contacts, active, unread, onOpen, onStatus, 
         <p>Ajoute tes amis avec leur adresse e-mail ou leur pseudo CVN.</p>
       </div>` : null}
     </div>
-    <div class="clist-foot">
-      <button class="btn grow" onClick=${onAdd}><${Icon} name="userPlus" size=${16} /> Ajouter un contact</button>
-      <button class="btn icon" aria-label="Réglages" title="Réglages" onClick=${onSettings}><${Icon} name="gear" size=${18} /></button>
-    </div>
+    <nav class="bottom-bar" aria-label="Menu principal">
+      <button class="bb-btn add" onClick=${onAdd}><${Icon} name="userPlus" size=${22} /><span>Ajouter</span></button>
+      <button class="bb-btn" onClick=${onProfile}><${Icon} name="user" size=${22} /><span>Profil</span></button>
+      <button class="bb-btn gear" onClick=${onSettings} aria-label="Réglages de l'application" title="Réglages"><${Icon} name="gear" size=${24} /><span>Réglages</span></button>
+    </nav>
   <//>`;
 }

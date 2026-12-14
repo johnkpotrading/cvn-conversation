@@ -1,3 +1,4 @@
+import { GamePane, GameMenu } from './games.js';
 import { useState, useRef, useEffect, useLayoutEffect } from 'preact/hooks';
 import { html, Avatar, Pseudo, Dot, Icon, Smiley, BoltIcon, Win, EarsSmiley } from './common.js';
 import { CallDock } from './callview.js';
@@ -29,11 +30,12 @@ function Body({ m }) {
   return html`<div class="body" style=${styleOf(m.meta?.style)}>${parseSmileys(m.body).map((p) => (p.s ? html`<${Smiley} s=${p.s} />` : p.t))}</div>`;
 }
 
-export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink, dockCall, mgr, onToggleCallFull, onSend, onWizz, onWink, onGif, onFile, onTyping, onCall, onBack, onBlock, onRemove, onReport, onClose }) {
+export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink, dockCall, mgr, onToggleCallFull, game, gameHandlers = {}, onStartGame, onSend, onWizz, onWink, onGif, onFile, onTyping, onCall, onBack, onBlock, onRemove, onReport, onClose }) {
   const [draft, setDraft] = useState('');
   const [menu, setMenu] = useState(null);
   const [tab, setTab] = useState('emo');
   const [more, setMore] = useState(false);
+  const [gmenu, setGmenu] = useState(false);
   const [st, setSt] = useState(() => load('cvn_style', DEFAULT_STYLE));
   const [bg, setBg] = useState(() => load('cvn_bg_' + c.id, 'blanc'));
   const [customBg, setCustomBg] = useState(() => load('cvn_bgimg_' + c.id, null));
@@ -109,6 +111,10 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
       <button class="tool" onClick=${() => onCall(true)} title="Appel webcam"><${Icon} name="video" size=${22} /><span>Webcam</span></button>
       <button class="tool" onClick=${() => onCall(false)} title="Appel audio"><${Icon} name="phone" size=${22} /><span>Appel</span></button>
       <div class="me-menu">
+        <button class="tool" onClick=${() => setGmenu(!gmenu)} title="Jouer avec ton ami" aria-expanded=${gmenu}><${Icon} name="game" size=${22} /><span>Jeux</span></button>
+        ${gmenu ? html`<div onClick=${() => setGmenu(false)}><${GameMenu} onPick=${(k) => onStartGame?.(k)} /></div>` : null}
+      </div>
+      <div class="me-menu">
         <button class="icon-btn" aria-label="Plus d'options" aria-expanded=${more} onClick=${() => setMore(!more)}><${Icon} name="more" size=${22} width=${3} /></button>
         ${more ? html`<div class="menu right" onClick=${() => setMore(false)}>
           <button onClick=${onReport}>Signaler un abus</button>
@@ -117,8 +123,9 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
         </div>` : null}
       </div>
     </div>
-    <div class="chat-main">
+    <div class=${'chat-main' + (dockCall ? ' calling' : '') + (game ? ' gaming' : '')}>
       ${dockCall ? html`<${CallDock} call=${dockCall} me=${me} peer=${c} mgr=${mgr} onToggleFull=${onToggleCallFull} />` : null}
+      ${game ? html`<${GamePane} key=${game.gid} game=${game} me=${me} peer=${c} ...${gameHandlers} />` : null}
 
       <div class="chat-col">
         <div class="history" ref=${scroller} style=${{ background: bgCss }} aria-live="polite">
@@ -183,7 +190,7 @@ export function ChatPanel({ api, me, c, messages, typing, settings, shake, wink,
           </div>` : null}
         </div>
       </div>
-      <aside class=${'side-avs' + (dockCall ? ' in-call' : '')}>
+      <aside class=${'side-avs' + (dockCall || game ? ' in-call' : '')}>
         <div class="frame pink"><${Avatar} p=${c} size=${132} ring=${false} /></div>
         <div class="frame"><${Avatar} p=${me} size=${132} ring=${false} /></div>
       </aside>
