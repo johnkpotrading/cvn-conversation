@@ -47,6 +47,7 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
   });
   const [psm, setPsm] = useState(me.psm || '');
   const [music, setMusic] = useState(me.music || '');
+  const [lbUser, setLbUser] = useState(me.listenbrainz_user || '');
   const [status, setStatus] = useState(me.status);
   const [avatar, setAvatar] = useState(me.avatar_url);
   const [busy, setBusy] = useState(false);
@@ -66,7 +67,15 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
     try {
       const n = graphemes(pv.text).length;
       const patch = { pseudo: pv.text, pseudo_colors: pv.colors.slice(0, n), psm: psm.slice(0, 60), status };
-      if (!nowPlaying) patch.music = music.slice(0, 160);
+      // ListenBrainz : on accepte le pseudo seul ou le lien du profil (listenbrainz.org/user/pseudo)
+      let lb = lbUser.trim().replace(/^.*listenbrainz\.org\/user\//i, '').replace(/[/?#].*$/, '');
+      try { lb = decodeURIComponent(lb); } catch { /* garde tel quel */ }
+      lb = lb.trim();
+      if (lb && !/^[A-Za-z0-9_. -]{1,64}$/.test(lb)) { setBusy(false); return toast('Pseudo ListenBrainz invalide (lettres, chiffres, espace, _ . - seulement).', 'err'); }
+      if ((lb || null) !== (me.listenbrainz_user || null)) patch.listenbrainz_user = lb || null;
+      if (lb) { if (!me.listenbrainz_user) patch.music = ''; }
+      else if (me.listenbrainz_user) patch.music = '';
+      else patch.music = music.slice(0, 160);
       const fx = pv.fx.slice(0, n);
       if (fx.some(Boolean)) patch.pseudo_fx = fx;
       else if ((me.pseudo_fx || []).some(Boolean)) patch.pseudo_fx = [];
@@ -90,7 +99,8 @@ export function ProfileDialog({ api, me, onClose, onSaved, toast, nowPlaying }) 
         <div class="preview-card"><${Dot} color=${STATUSES[status].color} /><div><${Pseudo} p=${preview} cls="big" /><div class="psm">${music ? '♪ ' + music : psm}</div></div></div>
         <${PseudoEditor} value=${pv} onChange=${setPv} />
         <label class="field"><span>Message perso <small>(${psm.length}/60)</small></span><input value=${psm} maxlength="60" onInput=${(e) => setPsm(e.target.value)} placeholder="Halo CE ce soir, qui est chaud ?" /></label>
-        ${nowPlaying ? html`<p class="small">♪ « Ce que j'écoute » est rempli automatiquement avec la musique de ton téléphone (Réglages → Général).</p>`
+        <label class="field"><span>Ma musique en direct avec ListenBrainz <small>(Spotify, Deezer, lecteur du téléphone…)</small></span><input value=${lbUser} maxlength="120" onInput=${(e) => setLbUser(e.target.value)} placeholder="Ton pseudo ListenBrainz (laisser vide pour écrire à la main)" autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
+        ${lbUser.trim() ? html`<p class="small">♪ Ce que tu écoutes s'affichera tout seul chez tes amis (mise à jour en 30 secondes à 1 minute).</p>`
           : html`<label class="field"><span>Ce que j'écoute <small>(affiché à la place du message perso si rempli)</small></span><input value=${music} maxlength="160" onInput=${(e) => setMusic(e.target.value)} placeholder="Linkin Park – Numb" /></label>`}
         <div class="dlg-foot"><button class="btn" onClick=${onClose}>Annuler</button><button class="btn-green" onClick=${save} disabled=${busy}>Enregistrer</button></div>
       </div>
@@ -150,7 +160,7 @@ export function SettingsDialog({ api, me, settings, setSettings, contacts, onClo
           ${row('Son des nouveaux messages', '', html`<select value=${s.msgSound} onChange=${(e) => set('msgSound', e.target.value)}><option value="message">Ding classique</option><option value="bulle">Bulle</option><option value="clochette">Clochette</option><option value="aucun">Aucun</option></select>`)}` : null}
         ${sec === 'gen' ? html`<h3>Général</h3>
           ${row('Thème', 'Clair, sombre, ou comme ton appareil.', html`<select value=${s.theme} onChange=${(e) => set('theme', e.target.value)} aria-label="Thème"><option value="auto">Automatique</option><option value="clair">Clair</option><option value="sombre">Sombre</option></select>`)}
-          <p class="small">♪ Pour afficher ce que tu écoutes : Mon profil → « Ce que j'écoute ».</p>
+          <p class="small">♪ Pour afficher automatiquement ce que tu écoutes (Spotify, Deezer, lecteur du téléphone) : Mon profil → « Ma musique en direct avec ListenBrainz ».</p>
           ${row('Appels webcam', 'Mode MSN : deux petits carrés (ton ami en haut à droite, toi en bas à droite), la conversation reste visible. Plein écran : comme les applis d\u2019appel vidéo actuelles.',
             html`<select value=${s.callMode || 'msn'} onChange=${(e) => set('callMode', e.target.value)} aria-label="Mode des appels webcam"><option value="msn">Mode MSN (petits carrés)</option><option value="full">Plein écran</option></select>`)}
           ${tog('enterSends', 'Entrée envoie le message', 'Maj + Entrée pour aller à la ligne.')}

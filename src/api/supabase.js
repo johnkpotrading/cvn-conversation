@@ -168,6 +168,7 @@ function translate(msg) {
   if (/row-level security/i.test(m)) return 'Action refusée par le serveur (vous n\u2019êtes peut-être plus amis).';
   if (/mime type|not supported/i.test(m)) return 'Ce type de fichier n\u2019est pas accepté.';
   if (/maximum allowed size|too large|Payload too large/i.test(m)) return 'Fichier trop lourd.';
+  if (/listenbrainz/i.test(m)) return /check/i.test(m) ? 'Pseudo ListenBrainz invalide.' : 'Base de données pas à jour : lance le fichier maj-3-musique.sql dans Supabase.';
   if (/pseudo_fx|column .* does not exist/i.test(m)) return 'Base de données pas à jour : lance le fichier maj-2.sql dans Supabase.';
   if (/rate limit/i.test(m)) return 'Trop de tentatives, réessaie dans quelques minutes.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Connexion impossible. Vérifie ta connexion Internet.';

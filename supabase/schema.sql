@@ -12,6 +12,7 @@ create table if not exists public.profiles (
   pseudo_colors jsonb not null default '[]'::jsonb,
   psm           text not null default '' check (char_length(psm) <= 60),
   music         text not null default '' check (char_length(music) <= 160),
+  listenbrainz_user text check (listenbrainz_user is null or listenbrainz_user ~ '^[A-Za-z0-9_. -]{1,64}$'),
   status        text not null default 'online' check (status in ('online','busy','away','invisible')),
   avatar_url    text,
   accept_wizz   boolean not null default true,
